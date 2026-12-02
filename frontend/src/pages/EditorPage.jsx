@@ -1109,13 +1109,20 @@ function SiteEditor() {
         // than a blank canvas. The flag is set the moment it opens, so
         // closing it never nags again. Only when the AI can actually answer:
         // without a key, the questions led to a "no provider" error at the end.
+        // What it may answer with is the server's to say, and the site is often
+        // here before that: asked too early, the wizard stayed away on the first
+        // visit and came up over the editor on a later one.
         const empty =
           !pages.some((p) => (p.components || []).length > 0) &&
           !pages.some((p) => (p.html || '').trim()) &&
           !(data.html || '').trim()
-        if (!recovery && empty && aiProviderReady() && !aiWizardOffered(id)) {
-          markAiWizardOffered(id)
-          setWizardOpen(true)
+        if (!recovery && empty && !aiWizardOffered(id)) {
+          loadAiPolicy().catch(() => {}).then(() => {
+            const begun = useEditorStore.getState().dirty || htmlRevisionRef.current > 0
+            if (!active || begun || !aiProviderReady() || aiWizardOffered(id)) return
+            markAiWizardOffered(id)
+            setWizardOpen(true)
+          })
         }
       })
       .catch((e) => {
