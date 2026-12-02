@@ -11,6 +11,7 @@ import { sanitizeStyles, sanitizeUrl } from '../../utils/sanitize.js'
 import { FULL_BLEED_TYPES, NON_WRAP_LINK_TYPES, TAB_STYLES } from './constants.js'
 import {
   absoluteChildrenHeight,
+  containerHeight,
   canvasHeight,
   flowCanvasHeight,
   flowGap,
@@ -288,8 +289,7 @@ export function RenderComponent({
     }
     // On the phone, its blocks' own phone layout when they all have one.
     const key = containerChildKey(component, viewport, flowMode)
-    const ownLayout = (key === 'mobileLayout' ? component.mobileLayout : null) || component.layout
-    const minHeight = absoluteChildrenHeight(kids, Math.round(ownLayout?.h || 160), key)
+    const minHeight = containerHeight(component, kids, key)
     const containerStyle = {
       ...style,
       overflow: sanitizeStyles(stylesFor(component, viewport)).overflow || 'visible',

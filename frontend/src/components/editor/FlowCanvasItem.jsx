@@ -4,6 +4,7 @@ import { selectCurrentPage, useEditorStore } from '../../store/editorStore.js'
 import { BanIcon } from '../icons.jsx'
 import {
   absoluteChildrenHeight,
+  containerHeight,
   flowItemStyle,
   isHidden,
   isFlowFullWidth,
@@ -500,7 +501,7 @@ export function ContainerEditor({
   const key = containerChildKey(component, viewport, flowMode)
   const ownLayout = (key === 'mobileLayout' ? component.mobileLayout : null) || component.layout
   const designW = containerDesignWidth(component, key)
-  const designH = absoluteChildrenHeight(kids, Math.round(ownLayout?.h || 160), key)
+  const designH = containerHeight(component, kids, key)
   const boundsH = Math.max(1, Math.round(ownLayout?.h || designH))
   const { setNodeRef, isOver } = useDroppable({ id: component.id })
   const userStyles = sanitizeStyles(stylesFor(component, viewport))

@@ -37,6 +37,7 @@ import { richHtml } from './richText.js'
 import { fontFaceStyleTag } from './fontFaces.js'
 import {
   absoluteChildrenHeight,
+  containerHeight,
   flowCanvasHeight,
   flowGap,
   flowItemStyle,
@@ -99,7 +100,14 @@ function absoluteWrapperStyle(c, layoutKey = 'layout') {
   }
 }
 
-const ownLineHeight = (c) => (c?.styles?.lineHeight ? ' style="line-height:inherit"' : '')
+const ownLineHeight = (c) => (c?.styles?.lineHeight ? 'line-height:inherit' : '')
+// The canvas draws text with every space it was given; HTML keeps one of
+// several in a row and none where a line starts (the indentation of code).
+const ownSpaces = (c) => (/^ |\n | {2}/.test(String(c?.props?.text ?? '')) ? 'white-space:pre-wrap' : '')
+const textLook = (c) => {
+  const css = [ownLineHeight(c), ownSpaces(c)].filter(Boolean).join(';')
+  return css ? ` style="${css}"` : ''
+}
 
 function wrapperStyle(c, viewport, canvasWidth, flowMode, layoutKey = 'layout', railInset = null) {
   // margin:0 FIRST, so any margin the layout itself wants still wins. A
@@ -541,7 +549,7 @@ function inlineNode(c, classedChildren = false, { fit = false } = {}) {
         .join('')
       return `<div${hook} style="${styleStr};${autoCss}">${inner}</div>`
     }
-    const h = absoluteChildrenHeight(kids, Math.round(c.layout?.h || 160))
+    const h = containerHeight(c, kids)
     // On the phone its blocks stand at their own phone layout, when they all
     // have one (containerChildKey); the fit script takes the phone's design
     // size from the -mobile attributes there.
@@ -551,7 +559,7 @@ function inlineNode(c, classedChildren = false, { fit = false } = {}) {
     const designW = containerDesignWidth(c)
     const scale = Math.min(1, Math.max(1, Number(c.layout?.w) || designW) / designW)
     const phoneAttrs = phone
-      ? ` data-pwb-container-width-mobile="${containerDesignWidth(c, 'mobileLayout')}" data-pwb-container-height-mobile="${absoluteChildrenHeight(kids, Math.round((c.mobileLayout || c.layout)?.h || 160), 'mobileLayout')}"`
+      ? ` data-pwb-container-width-mobile="${containerDesignWidth(c, 'mobileLayout')}" data-pwb-container-height-mobile="${containerHeight(c, kids, 'mobileLayout')}"`
       : ''
     return `<div${hook} data-pwb-container-width="${designW}" data-pwb-container-height="${h}"${phoneAttrs} style="display:block;position:relative;min-height:${h * scale}px;${styleStr}"><div data-pwb-container-root style="position:absolute;left:0;top:0;width:${designW}px;height:${h}px;transform-origin:0 0${scale === 1 ? '' : `;transform:scale(${scale})`}">${inner}</div></div>`
   }
@@ -664,10 +672,10 @@ function innerHtml(c) {
     // published page drew every one of them at 1.15.
     case 'heading': {
       const lvl = ['h1', 'h2', 'h3'].includes(p.level) ? p.level : 'h2'
-      return `<${lvl} class="m0"${ownLineHeight(c)}>${richHtml(p) || multiline(p.text)}</${lvl}>`
+      return `<${lvl} class="m0"${textLook(c)}>${richHtml(p) || multiline(p.text)}</${lvl}>`
     }
     case 'text':
-      return `<p class="m0"${ownLineHeight(c)}>${richHtml(p) || multiline(p.text)}</p>`
+      return `<p class="m0"${textLook(c)}>${richHtml(p) || multiline(p.text)}</p>`
     case 'button':
     case 'linkbutton':
       return iconTextHtml(p)

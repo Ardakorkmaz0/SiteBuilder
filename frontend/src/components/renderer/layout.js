@@ -157,14 +157,29 @@ export function canvasHeight(components, viewport = 'pc') {
 }
 
 // `key`: the layout the blocks stand at (containerChildKey in containerFit.js).
-export function absoluteChildrenHeight(components, minHeight = 120, key = 'layout') {
+// `room`: what is kept free under the lowest of them.
+export function absoluteChildrenHeight(components, minHeight = 120, key = 'layout', room = 16) {
   const list = Array.isArray(components) ? components : []
   const bottom = list.reduce((max, c) => {
     if (key === 'mobileLayout' && c.hiddenMobile) return max
     const l = (key === 'mobileLayout' ? c.mobileLayout : null) || c.layout || {}
     return Math.max(max, (l.y || 0) + (l.h || 0))
   }, 0)
-  return Math.max(minHeight, bottom + 16)
+  return Math.max(minHeight, bottom + room)
+}
+
+const NO_PADDING = /^0(px)?(\s+0(px)?){0,3}$/
+
+// How tall a free container is drawn: as tall as it was made, and taller
+// where a block in it reaches further, with room under that block as the
+// container's padding asks. One with no padding keeps none: each box of a
+// converted page has none, and a box that ends where its last block ends (a
+// button, a group of two buttons) came out up to 16px taller than the page it
+// was read from, with everything under it as much lower.
+export function containerHeight(component, kids, key = 'layout') {
+  const own = (key === 'mobileLayout' ? component?.mobileLayout : null) || component?.layout
+  const bare = NO_PADDING.test(String(component?.styles?.padding ?? '').trim())
+  return absoluteChildrenHeight(kids, Math.round(own?.h || 160), key, bare ? 0 : 16)
 }
 
 export function isFlowFullWidth(component) {

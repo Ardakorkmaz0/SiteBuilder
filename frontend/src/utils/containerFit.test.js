@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { containerChildKey, containerDesignWidth, fitContainerCanvas, scaledPhoneLayout } from './containerFit.js'
-import { absoluteChildrenHeight } from '../components/renderer/layout.js'
+import { absoluteChildrenHeight, containerHeight } from '../components/renderer/layout.js'
 
 const container = (extra = {}) => ({
   type: 'container', layout: { w: 500 }, props: {},
@@ -116,5 +116,19 @@ describe('how tall a container\'s blocks reach', () => {
     expect(absoluteChildrenHeight(kids, 20, 'mobileLayout')).toBe(76)
     // 300 + 16 below.
     expect(absoluteChildrenHeight(kids, 20)).toBe(316)
+  })
+
+  it('keeps room under the last one in a container with padding, and none in one without', () => {
+    const pair = [{ layout: { x: 0, y: 0, w: 45, h: 44 } }, { layout: { x: 45, y: 0, w: 45, h: 44 } }]
+    const box = (padding) => ({ layout: { w: 90, h: 46 }, mobileLayout: { w: 90, h: 40 }, styles: { padding } })
+
+    expect(containerHeight(box('20px'), pair)).toBe(60)
+    expect(containerHeight({ layout: { w: 90, h: 46 } }, pair)).toBe(60)
+    // As tall as it was drawn, not stretched past the two buttons in it.
+    expect(containerHeight(box('0px'), pair)).toBe(46)
+    expect(containerHeight(box('0px 0px 0px 0px'), pair)).toBe(46)
+    expect(containerHeight(box('0px 12px'), pair)).toBe(60)
+    // A block that reaches further makes it taller still.
+    expect(containerHeight(box('0px'), pair, 'mobileLayout')).toBe(44)
   })
 })
