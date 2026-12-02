@@ -101,9 +101,10 @@ function absoluteWrapperStyle(c, layoutKey = 'layout') {
 }
 
 const ownLineHeight = (c) => (c?.styles?.lineHeight ? 'line-height:inherit' : '')
-// The canvas draws text with every space it was given; HTML keeps one of
-// several in a row and none where a line starts (the indentation of code).
-const ownSpaces = (c) => (/^ |\n | {2}/.test(String(c?.props?.text ?? '')) ? 'white-space:pre-wrap' : '')
+// The canvas draws text with every space and tab it was given; HTML keeps one
+// space of several in a row and none where a line starts (the indentation of
+// code), and a tab is a space to it.
+const ownSpaces = (c) => (/^ |\n | {2}|\t/.test(String(c?.props?.text ?? '')) ? 'white-space:pre-wrap' : '')
 const textLook = (c) => {
   const css = [ownLineHeight(c), ownSpaces(c)].filter(Boolean).join(';')
   return css ? ` style="${css}"` : ''

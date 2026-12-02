@@ -177,8 +177,10 @@ const NO_PADDING = /^0(px)?(\s+0(px)?){0,3}$/
 // button, a group of two buttons) came out up to 16px taller than the page it
 // was read from, with everything under it as much lower.
 export function containerHeight(component, kids, key = 'layout') {
-  const own = (key === 'mobileLayout' ? component?.mobileLayout : null) || component?.layout
-  const bare = NO_PADDING.test(String(component?.styles?.padding ?? '').trim())
+  const phone = key === 'mobileLayout'
+  const own = (phone ? component?.mobileLayout : null) || component?.layout
+  const padding = (phone ? component?.stylesMobile?.padding : null) || component?.styles?.padding
+  const bare = NO_PADDING.test(String(padding ?? '').trim())
   return absoluteChildrenHeight(kids, Math.round(own?.h || 160), key, bare ? 0 : 16)
 }
 

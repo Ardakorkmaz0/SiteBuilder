@@ -131,4 +131,17 @@ describe('how tall a container\'s blocks reach', () => {
     // A block that reaches further makes it taller still.
     expect(containerHeight(box('0px'), pair, 'mobileLayout')).toBe(44)
   })
+
+  it('goes by the padding the container has on the phone, where it has one of its own there', () => {
+    const last = [{ layout: { x: 0, y: 0, w: 90, h: 100 }, mobileLayout: { x: 0, y: 0, w: 90, h: 100 } }]
+    const box = (padding, onPhone) => ({
+      layout: { w: 90, h: 100 }, mobileLayout: { w: 90, h: 100 }, styles: { padding }, stylesMobile: { padding: onPhone },
+    })
+
+    expect(containerHeight(box('0px', '12px'), last, 'mobileLayout')).toBe(116)
+    expect(containerHeight(box('0px', '12px'), last)).toBe(100)
+    expect(containerHeight(box('12px', '0px'), last, 'mobileLayout')).toBe(100)
+    expect(containerHeight(box('12px', '0px'), last)).toBe(116)
+    expect(containerHeight(box('0px', undefined), last, 'mobileLayout')).toBe(100)
+  })
 })
