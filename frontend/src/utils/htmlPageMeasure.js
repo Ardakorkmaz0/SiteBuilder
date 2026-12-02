@@ -38,7 +38,11 @@ function readPage(token, frameWindow) {
   const KEY_ATTR = 'data-pwb-read-key'
   const STICKY_ATTR = 'data-pwb-read-sticky'
   const ROOM_ATTR = 'data-pwb-read-room'
+  const LEAD_ATTR = 'data-pwb-read-lead'
   const DO_ATTR = 'data-pwb-read-do'
+  const SWITCH_ATTR = 'data-pwb-read-switch'
+  // Buttons that changed the words all over the page when they were pressed.
+  const wordSwitches = new Set()
   const entranceProbe = 'data-pwb-read-effect-' + Math.random().toString(36).slice(2)
   const entranceSources = new WeakMap()
   let clickedEntrances = new Map()
@@ -57,12 +61,12 @@ function readPage(token, frameWindow) {
     'borderTopStyle', 'borderRightStyle', 'borderBottomStyle', 'borderLeftStyle',
     'borderTopColor', 'borderRightColor', 'borderBottomColor', 'borderLeftColor',
     'borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomRightRadius', 'borderBottomLeftRadius',
-    'listStyleType', 'position', 'display', 'fontVariantNumeric',
+    'listStyleType', 'position', 'display', 'fontVariantNumeric', 'textWrap',
   ]
   // The part of the look that belongs to the words themselves.
   const TEXT_STYLES = [
     'color', 'fontSize', 'fontWeight', 'fontFamily', 'fontStyle', 'textDecorationLine',
-    'textTransform', 'lineHeight', 'letterSpacing', 'fontVariantNumeric',
+    'textTransform', 'lineHeight', 'letterSpacing', 'fontVariantNumeric', 'textWrap',
   ]
   // Written into a kept element so it looks the same on its own, away from
   // the page's stylesheet. Inherited ones are written where they change.
@@ -111,7 +115,13 @@ function readPage(token, frameWindow) {
   }
   const isHidden = (cs) => cs.display === 'none' || cs.visibility === 'hidden' || cs.visibility === 'collapse'
   const ownText = (el) => [...el.childNodes].some((child) => child.nodeType === 3 && child.textContent.trim())
-  const wordsOf = (el) => (el.innerText ?? el.textContent ?? '').trim()
+  // Spaces are part of the words where the page says so: the indentation of a
+  // line of code.
+  const keepsSpaces = (cs) => /^(pre|pre-wrap|break-spaces)$/.test(cs.whiteSpace)
+  const wordsOf = (el, cs = null) => {
+    const words = el.innerText ?? el.textContent ?? ''
+    return cs && keepsSpaces(cs) && words.trim() ? words.replace(/^\n+|\s+$/g, '') : words.trim()
+  }
   const inlineLevel = (el) => /^(inline|contents|ruby|math)/.test(win.getComputedStyle(el).display)
 
   // A copy of `el` that carries its look in style attributes.
@@ -122,6 +132,10 @@ function readPage(token, frameWindow) {
     const cacheKey = `${ns}|${tag}`
     if (!plain.has(cacheKey)) {
       const probe = ns === SVG_NS ? doc.createElementNS(SVG_NS, tag) : doc.createElement(tag)
+      // As the browser draws it, not as the page does: a look the page gives
+      // the tag itself (`input { … }`, `kbd { … }`) is no default, and was
+      // left out of the copy.
+      probe.setAttribute('style', 'all:revert!important')
       doc.body.appendChild(probe)
       const cs = win.getComputedStyle(probe)
       const values = {}
@@ -335,9 +349,16 @@ function readPage(token, frameWindow) {
     // falls inside a box of its own.
     const stage = doc.createElement('div')
     stage.setAttribute('style', `position:absolute;left:0;top:0;opacity:0;pointer-events:none;white-space:nowrap;${context}`)
-    // A copy as it is, classes and all: the page's rules lay it out here,
-    // and the same rules go into the picture with it.
-    const copy = el.cloneNode(true)
+    // A box in the line (a key cap, a badge) carries the look it has written on
+    // it. The page's rules do not all reach a picture: a colour given by the
+    // state <html> is in does not, nor a border written with a variable, which
+    // the browser hands out empty.
+    const parts = [el, ...el.querySelectorAll('*')]
+    const written = el.tagName !== 'INPUT' && !parts.some((part) => part.matches(MATH)
+      || ['::before', '::after'].some((side) => !/^(none|normal|)$/.test(win.getComputedStyle(part, side).content || '')))
+    // A formula is a copy as it is, classes and all: the page's rules lay it
+    // out here, and the same rules go into the picture with it.
+    const copy = written ? standaloneCopy(el, false) : el.cloneNode(true)
     // A field takes its size and colour from rules about where it stands
     // (".done input"), which do not reach a copy standing alone.
     if (el.tagName === 'INPUT') {
@@ -369,7 +390,7 @@ function readPage(token, frameWindow) {
     const head = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><style>`
     const tail = `</style><foreignObject x="0" y="0" width="${width}" height="${height}"><div xmlns="http://www.w3.org/1999/xhtml" style="position:absolute;left:${1 - (alone.left - origin.left)}px;top:${1 - (alone.top - origin.top)}px;white-space:nowrap;${context.replace(/"/g, '&quot;')}">${markup}</div></foreignObject></svg>`
     const image = new win.Image()
-    image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(head)}${encodedFonts}%0A${encodedPageCss()}${encodeURIComponent(tail)}`
+    image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(head)}${encodedFonts}%0A${written ? '' : encodedPageCss()}${encodeURIComponent(tail)}`
     await Promise.race([image.decode(), settle(4000).then(() => { throw new Error('too slow') })])
     const canvas = doc.createElement('canvas')
     const scale = 2
@@ -410,11 +431,36 @@ function readPage(token, frameWindow) {
     return false
   }
 
+  // Whether every word `el` shows sits in a box set in its line: a menu
+  // item's link laid out as a row, a group of badges. There is no sentence
+  // for the boxes to stand in, so each is read as the box it is, its words
+  // and its link with it, and not as a picture in a line.
+  const onlyBoxedWords = (el) => {
+    const walker = doc.createTreeWalker(el, 4 /* NodeFilter.SHOW_TEXT */)
+    let boxes = 0
+    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+      const holder = text.parentElement
+      if (!(text.nodeValue || '').trim() || SKIP_TAGS.has(holder.tagName.toUpperCase()) || holder.closest(MATH) || holder.closest('svg')) continue
+      let boxed = false
+      let shown = true
+      for (let up = holder; up && up !== el; up = up.parentElement) {
+        const look = win.getComputedStyle(up)
+        if (isHidden(look)) shown = false
+        else if (/^inline-/.test(look.display)) boxed = true
+      }
+      if (!shown) continue
+      if (!boxed) return false
+      boxes += 1
+    }
+    return boxes > 0
+  }
+
   // The words of a piece of running text with the formatting of each run,
   // as utils/richText.js keeps them. A piece that is not text (a formula, a
   // small picture, a box set in the line) is a picture in the line.
   const runsOf = (el, cs, node) => {
     const runs = []
+    const asWritten = keepsSpaces(cs)
     const lineBaselines = new Map()
     const lineBaseline = (child, rect) => {
       const lineKey = Math.round(rect.top / 4)
@@ -430,7 +476,7 @@ function readPage(token, frameWindow) {
     const visit = (parent, marks) => {
       for (const child of parent.childNodes) {
         if (child.nodeType === 3) {
-          const words = child.textContent.replace(/\s+/g, ' ')
+          const words = asWritten ? child.textContent : child.textContent.replace(/\s+/g, ' ')
           if (words) push({ ...marks, t: words })
           continue
         }
@@ -486,7 +532,7 @@ function readPage(token, frameWindow) {
     }
     visit(el, {})
     // Space as a browser collapses it: none at the ends, one between words.
-    for (let index = 0; index < runs.length; index += 1) {
+    for (let index = 0; !asWritten && index < runs.length; index += 1) {
       const run = runs[index]
       if (run.t === undefined) continue
       const before = runs[index - 1]
@@ -606,10 +652,20 @@ function readPage(token, frameWindow) {
     return null
   }
 
+  // The marker stands in the first line, which starts higher than the words
+  // in it do: by half of what the line's height leaves over them.
+  const aboveWords = (el, measured, cs) => {
+    if (!measured.ink && !measured.kids?.[0]?.ink) return 0
+    const range = doc.createRange()
+    range.selectNodeContents(el)
+    const words = [...(range.getClientRects?.() || [])].find((rect) => rect.width >= 1 && rect.height >= 1)
+    const line = parseFloat(cs.lineHeight)
+    return words && line > words.height ? (line - words.height) / 2 : 0
+  }
   const withItemMarker = (el, node, cs, measured) => {
     if (!measured || (el.tagName !== 'LI' && el.tagName !== 'SUMMARY')) return measured
     const firstY = measured.ink?.y ?? measured.kids?.[0]?.ink?.y ?? measured.kids?.[0]?.rect?.y ?? node.rect.y
-    const marker = itemMarkerOf(el, node, cs, firstY)
+    const marker = itemMarkerOf(el, node, cs, firstY - aboveWords(el, measured, cs))
     if (!marker) return measured
     const inside = marker.inside || 0
     delete marker.inside
@@ -645,10 +701,65 @@ function readPage(token, frameWindow) {
 
   let holdsChapter = () => false
 
+  // The boxes the page draws with ::before and ::after: the square before a
+  // list item, the bar under a title. The browser tells no box for them, but
+  // one that is placed (absolute) says where it stands and how large it is.
+  // Words in them are not read here (itemMarkerOf reads a list item's).
+  const boxesBeside = (el) => {
+    const out = {}
+    if (/\bjsdom\b/i.test(win.navigator?.userAgent || '')) return out
+    for (const side of ['before', 'after']) {
+      const cs = win.getComputedStyle(el, `::${side}`)
+      if (!/^(""|'')$/.test((cs.content || '').trim()) || cs.position !== 'absolute' || isHidden(cs)) continue
+      // Not seen yet (a hover effect), or a look a plain box has not.
+      if (parseFloat(cs.opacity) < 0.05) continue
+      if ([cs.transform, cs.filter, cs.clipPath, cs.maskImage || cs.webkitMaskImage].some((value) => value && value !== 'none')) continue
+      const px = (name) => parseFloat(cs[name])
+      const outer = (start, end) => (cs.boxSizing === 'border-box' ? 0
+        : ['padding', 'border'].reduce((sum, name) => sum + [start, end].reduce((more, edge) => more + (px(`${name}${edge}${name === 'border' ? 'Width' : ''}`) || 0), 0), 0))
+      const w = px('width') + outer('Left', 'Right')
+      const h = px('height') + outer('Top', 'Bottom')
+      if (!(w >= 1 && h >= 1) || !Number.isFinite(px('left')) || !Number.isFinite(px('top'))) continue
+      let holder = el
+      while (holder !== doc.documentElement && win.getComputedStyle(holder).position === 'static' && win.getComputedStyle(holder).transform === 'none') holder = holder.parentElement
+      const around = boxOf(holder.getBoundingClientRect())
+      const edges = win.getComputedStyle(holder)
+      out[side] = {
+        tag: `::${side}`,
+        rect: {
+          x: around.x + (parseFloat(edges.borderLeftWidth) || 0) + px('left') + (px('marginLeft') || 0),
+          y: around.y + (parseFloat(edges.borderTopWidth) || 0) + px('top') + (px('marginTop') || 0),
+          w,
+          h,
+        },
+        s: readStyles(cs),
+        kids: [],
+      }
+    }
+    return out
+  }
+  const NO_LOOK = {
+    backgroundColor: 'rgba(0, 0, 0, 0)', backgroundImage: 'none', boxShadow: 'none', opacity: '1',
+    borderTopWidth: '0px', borderRightWidth: '0px', borderBottomWidth: '0px', borderLeftWidth: '0px',
+  }
   // Each node as it is handed back, with the element it was read from.
   const measureNode = (el) => {
-    const node = measureElement(el)
-    if (node) seen.push([node, el])
+    const measured = measureElement(el)
+    if (!measured) return measured
+    const { before, after } = KEPT_TAGS.has(el.tagName.toUpperCase()) ? {} : boxesBeside(el)
+    let node = measured
+    if (before || after) {
+      const boxes = (inner) => [before, ...inner, after].filter(Boolean)
+      if (measured.kids) node = { ...measured, kids: boxes(measured.kids) }
+      else if (measured.kind === 'text') {
+        // The element keeps its look and gets the boxes; its words lie in it.
+        const words = { ...measured, tag: measured.tag, s: { ...measured.s, ...NO_LOOK } }
+        for (const name of ['id', 'keys', 'room', 'lead', 'actions']) delete words[name]
+        node = { ...measured, tag: 'div', kids: boxes([words]) }
+        for (const name of ['kind', 'text', 'ink', 'runs']) delete node[name]
+      }
+    }
+    seen.push([node, el])
     return node
   }
   const measureElement = (el) => {
@@ -675,9 +786,14 @@ function readPage(token, frameWindow) {
     const keys = el.getAttribute(KEY_ATTR)
     if (keys) node.keys = keys.split(' ')
     const room = el.getAttribute(ROOM_ATTR)
-    if (room !== null && Number.isFinite(Number(room))) node.room = Number(room)
+    if (room !== null && Number.isFinite(Number(room))) {
+      node.room = Number(room)
+      node.lead = Number(el.getAttribute(LEAD_ATTR)) || 0
+    }
     const actions = el.getAttribute(DO_ATTR)
     if (actions) { try { node.actions = JSON.parse(actions) } catch { /* none */ } }
+    // Which of the page's languages it turns on (see learnSwitches).
+    if (el.hasAttribute(SWITCH_ATTR)) node.switchTo = Number(el.getAttribute(SWITCH_ATTR))
 
     if (tag === 'IMG') {
       return { ...node, kind: 'image', src: el.currentSrc || el.getAttribute('src') || '', alt: el.getAttribute('alt') || '' }
@@ -729,7 +845,7 @@ function readPage(token, frameWindow) {
 
     const elements = [...el.children].filter((child) => !SKIP_TAGS.has(child.tagName.toUpperCase()))
     const inside = [...el.querySelectorAll('*')]
-    const words = wordsOf(el)
+    const words = wordsOf(el, cs)
 
     if ((tag === 'UL' || tag === 'OL') && cs.listStyleType !== 'none' && elements.length
       && elements.every((item) => item.tagName === 'LI' && !item.querySelector('*'))) {
@@ -767,9 +883,13 @@ function readPage(token, frameWindow) {
       TEXT_CONTAINER_TAGS.has(tag)
       && elements.length >= 1
       && hasOutsideMathText(el)
+      && !onlyBoxedWords(el)
       && !inside.some((c) => c.hasAttribute(KEY_ATTR) || c.hasAttribute(DO_ATTR) || /^(BUTTON|INPUT|SELECT|TEXTAREA|TABLE|UL|OL)$/.test(c.tagName.toUpperCase()))
     )
-    if (words && canMergeInlineRuns && elements.every(inlineLevel)) {
+    // What a sentence holds and does not show (the same word in another
+    // language) is no reason to cut the sentence up.
+    const inLine = (child) => inlineLevel(child) || (ownText(el) && isHidden(win.getComputedStyle(child)))
+    if (words && canMergeInlineRuns && elements.every(inLine)) {
       const simple = ownText(el) && inside.every((child) => INLINE_TAGS.has(child.tagName.toUpperCase()) && !child.matches(MATH))
       const rich = !simple || inside.some((child) => {
         if (!(child.textContent || '').trim()) return false
@@ -810,6 +930,9 @@ function readPage(token, frameWindow) {
         }
       }
     }
+    // A heading's words in an element of their own, with nothing shown beside
+    // them (the same words in another language, hidden), are the heading still.
+    if (/^H[1-6]$/.test(tag) && kids.length === 1 && kids[0].kind === 'text') kids[0].tag = node.tag
     return withItemMarker(el, node, cs, { ...node, kids })
   }
 
@@ -860,8 +983,9 @@ function readPage(token, frameWindow) {
       }
       const first = await snapshot()
       if (first && token) {
-        first.states = states.map(({ part, link }) => ({
-          label: (part.getAttribute('data-title') || part.querySelector('h1, h2, h3')?.textContent || link.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 80),
+        if (!states.length) await learnSwitches(first)
+        first.states = states.map(({ part, link, button }) => ({
+          label: ((button || part.getAttribute('data-title') || part.querySelector('h1, h2, h3'))?.textContent || link?.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 80),
         }))
         win.addEventListener('message', (event) => {
           if (event.source !== win.parent) return
@@ -875,11 +999,78 @@ function readPage(token, frameWindow) {
     }
   }
 
+  // The lines a reader sees, as one text.
+  const linesNow = () => (doc.body.innerText || '').split('\n').map((line) => line.trim()).filter((line) => line.length > 1)
+  const wordsNow = () => linesNow().join('\n')
+  // How much of the page reads otherwise than `home` did, from 0 to 1.
+  const changedFrom = (home) => {
+    const had = new Set(home)
+    const now = linesNow()
+    return now.length < 6 ? 0 : now.filter((line) => !had.has(line)).length / now.length
+  }
+
+  // A page in two languages: a button changes its words from top to bottom,
+  // by its script or by a mark on <html> that its CSS reads. Nothing is shown
+  // or hidden that a block could carry (a button's label in the one language
+  // is wider than in the other), so each language is the page once more, read
+  // like a chapter and shown one at a time, and the buttons turn them on.
+  //
+  // Only where the page can do it by its own buttons both ways, the same each
+  // time: the words of a page that shuffles its questions never come back.
+  async function learnSwitches(first) {
+    const home = wordsNow()
+    const press = async (button) => { button.click(); await settle(60); return wordsNow() }
+    const label = (button) => (button.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 80)
+    const nodes = new Map(seen.map(([node, el]) => [el, node]))
+    const marks = (button, index) => {
+      button.setAttribute(SWITCH_ATTR, String(index))
+      if (nodes.has(button)) nodes.get(button).switchTo = index
+    }
+    for (const candidate of [...wordSwitches].slice(0, 4)) {
+      if (!candidate.isConnected || candidate.hasAttribute(SWITCH_ATTR)) continue
+      // It, and the buttons it stands among.
+      let box = candidate.parentElement
+      while (box && box !== doc.body && box.querySelectorAll('button, [role="button"]').length < 2) box = box.parentElement
+      const among = box ? [...box.querySelectorAll('button, [role="button"]')] : []
+      const group = among.length > 1 && among.length <= 8 ? among : [candidate]
+      // Each is pressed twice, so whatever else one of them turns on (the dark
+      // palette) is turned off again.
+      const once = new Map()
+      for (const button of group) once.set(button, await press(button))
+      const twice = new Map()
+      for (const button of group) twice.set(button, await press(button))
+      const steady = group.filter((button) => once.get(button) === twice.get(button))
+      const back = steady.find((button) => once.get(button) === home)
+      const ways = steady.filter((button, index) => once.get(button) !== home && steady.findIndex((other) => once.get(other) === once.get(button)) === index)
+      if (back && ways.length) {
+        if (await press(back) !== home) return
+        marks(back, 0)
+        ways.slice(0, 5).forEach((button, index) => {
+          marks(button, index + 1)
+          states.push({ button, words: once.get(button) })
+        })
+        first.homeLabel = label(back)
+        return
+      }
+      // One button for both: pressed, it changes the words; again, it is home.
+      // Away from home it is named for home.
+      let there = await press(candidate)
+      if (there === home) there = await press(candidate)
+      if (there === home) continue
+      const name = label(candidate)
+      if (await press(candidate) !== home) return
+      marks(candidate, 1)
+      states.push({ button: candidate, words: there, both: true })
+      first.homeLabel = name || doc.documentElement.lang || '1'
+      return
+    }
+  }
+
   // Whether an element is, or holds, a part of the page a link leads to (a
   // chapter), or sits inside one that is currently hidden: those are read one
   // by one, never opened to be read nor learnt as what a button shows.
   function chapterCheck() {
-    const parts = new Set(states.map(({ part }) => part))
+    const parts = new Set(states.map(({ part }) => part).filter(Boolean))
     // The chapter the page opened on, now that another one is shown.
     for (const target of openTargets) {
       const root = hiddenRoot(target)
@@ -918,7 +1109,7 @@ function readPage(token, frameWindow) {
   async function linkShows({ part, link }) {
     const log = []
     const watch = new MutationObserver((list) => { log.push(...list) })
-    watch.observe(doc.body, WATCH_ALL)
+    watch.observe(doc.documentElement, WATCH_ALL)
     const home = win.location.href
     const go = (href) => {
       const before = win.location.href
@@ -972,8 +1163,11 @@ function readPage(token, frameWindow) {
         el.textContent = look.text
       }
     }
-    for (const el of doc.body.querySelectorAll('details:not([open])')) {
-      if (holdsState(el)) continue
+    const closed = [...doc.body.querySelectorAll('details:not([open])')].filter((el) => !holdsState(el))
+    // Of those that share a name the browser keeps one open: opened by turns,
+    // all but the last would be read closed.
+    for (const el of doc.body.querySelectorAll('details[name]')) if (!holdsState(el)) el.removeAttribute('name')
+    for (const el of closed) {
       closedAtLoad.add(el)
       el.open = true
     }
@@ -1107,13 +1301,16 @@ function readPage(token, frameWindow) {
     const holdsState = chapterCheck()
     const frames = entranceFrames()
     const samples = new Map()
-    const pressable = (el) => !el.disabled && !el.hasAttribute(DO_ATTR) && !el.closest('a[href]')
+    const pressable = (el) => !el.disabled && !el.hasAttribute(DO_ATTR) && !el.hasAttribute(SWITCH_ATTR) && !el.closest('a[href]')
       && !holdsState(el) && !el.closest('[data-lab], .timer') && !el.classList?.contains('p-zoom')
       && (el.checkVisibility ? el.checkVisibility({ visibilityProperty: true }) : el.getClientRects().length > 0)
     const buttons = () => [...doc.body.querySelectorAll('button, summary, [role="button"]')].filter(pressable)
     const log = []
     const watch = new MutationObserver((list) => { log.push(...list) })
-    watch.observe(doc.body, WATCH_ALL)
+    // From <html> down: a button that changes the page's language or its
+    // palette does it there, and unless that is put back too the page is read
+    // in whatever state the last button pressed left it.
+    watch.observe(doc.documentElement, WATCH_ALL)
     const flush = () => { log.push(...watch.takeRecords()) }
     // Back to how the page stood when it opened.
     const backTo = (mark) => {
@@ -1204,14 +1401,34 @@ function readPage(token, frameWindow) {
     }
     const same = (a, b) => a.length === b.length && a.every((el) => b.includes(el))
     const plan = new Map()
+    // What each button showed the first time it was pressed.
+    const brings = new Map()
     const idle = []
     const started = Date.now()
     let presses = 0
     const out = () => presses > 1500 || Date.now() - started > 60000
+    // Whether the press that showed and hid nothing changed the words all over
+    // the page. Looked at only where a change was made that can do that, as
+    // reading every word of a long page after each press takes a while.
+    const noticeWords = (button, mark) => {
+      if (states.length || wordSwitches.has(button) || wordSwitches.size > 3) return
+      const records = log.slice(mark)
+      const atTop = records.some((record) => record.type === 'attributes' && (record.target === doc.documentElement || record.target === doc.body))
+      if (!atTop && records.filter((record) => record.type === 'characterData' || (record.type === 'childList' && !drawsElements(record))).length < 6) return
+      const now = linesNow()
+      backTo(mark)
+      if (changedFrom(now) >= 0.6) wordSwitches.add(button)
+    }
     const learn = async (button) => {
       presses += 1
+      flush()
+      const mark = log.length
       const first = await press(button, false)
-      if (!first.shown.length && !first.hidden.length) return false
+      if (!first.shown.length && !first.hidden.length) {
+        noticeWords(button, mark)
+        return false
+      }
+      brings.set(button, first.shown)
       const fast = !first.delayed
       presses += 1
       const second = pressable(button) || button.tagName === 'SUMMARY' ? await press(button, fast) : { shown: [], hidden: [] }
@@ -1246,6 +1463,40 @@ function readPage(token, frameWindow) {
         plan.set(button, actions)
       }
       return true
+    }
+    // Buttons that take each other's place: tabs, questions of which one is
+    // open at a time. Each was learnt from the page as it opened, where only
+    // the first panel stood open to be closed. Pressed one after another, each
+    // closes what the one before it opened, and that makes them rivals:
+    // whichever is pressed, what all the others open is closed.
+    const learnRivals = async () => {
+      const groups = new Map()
+      const groupOf = (button) => groups.get(button) || [button]
+      const opened = []
+      for (const [button, actions] of plan) {
+        const mine = brings.get(button) || []
+        if (out()) break
+        if (!mine.length || !actions.some((action) => action.do === 'show' || action.do === 'toggle') || !pressable(button)) continue
+        presses += 1
+        const { hidden } = await press(button, true)
+        for (const other of opened) {
+          const theirs = brings.get(other)
+          // Two buttons that show the same thing are two ways to it, not
+          // rivals; and closing a part of what another opened is not closing it.
+          if (theirs.some((el) => mine.includes(el)) || !theirs.some((el) => hidden.includes(el)) || theirs.some(ownShown)) continue
+          const both = [...new Set([...groupOf(other), ...groupOf(button)])]
+          both.forEach((member) => groups.set(member, both))
+        }
+        opened.push(button)
+      }
+      for (const [button, members] of groups) {
+        const mine = brings.get(button)
+        const others = [...new Set(members.filter((member) => member !== button).flatMap((member) => brings.get(member)))].filter((el) => !mine.includes(el))
+        const actions = plan.get(button)
+        const hide = actions.find((action) => action.do === 'hide')
+        if (hide) hide.units = [...new Set([...hide.units, ...others])]
+        else actions.push({ do: 'hide', units: others })
+      }
     }
     const tried = new Set()
     const opening = buttons()
@@ -1300,6 +1551,8 @@ function readPage(token, frameWindow) {
       }
       if (pressable(button)) await learn(button)
     }
+    backTo(start)
+    await learnRivals()
     backTo(start)
     watch.disconnect()
     // A button that shows or hides a box of steps starts them over: the
@@ -1392,8 +1645,10 @@ function readPage(token, frameWindow) {
   // How much room each part a click shows takes on the page: how far what
   // follows it moves up when it is hidden. A block that follows is not moved
   // by its height and the gap under it, but by what the browser gives back,
-  // margins and the padding of the box it is in counted as they fall.
-  function measureRooms() {
+  // margins and the padding of the box it is in counted as they fall. `told`
+  // gets each element's room, and how much of it is the margin over the
+  // element (the room starts there).
+  function measureRooms(told) {
     const holdsState = chapterCheck()
     const after = (el) => {
       for (let up = el; up && up !== doc.body; up = up.parentElement) {
@@ -1413,14 +1668,19 @@ function readPage(token, frameWindow) {
     for (const el of doc.body.querySelectorAll(`[${KEY_ATTR}]`)) {
       if (holdsState(el) || !el.checkVisibility()) continue
       const next = after(el)
-      const before = next ? at(next, 'top') : at(el, 'bottom')
+      // With nothing after it on the page, the box it ends says how far.
+      const mark = () => (next ? at(next, 'top') : at(el.parentElement, 'bottom'))
+      const before = mark()
+      const height = el.getBoundingClientRect().height
       const display = el.style.getPropertyValue('display')
       const priority = el.style.getPropertyPriority('display')
       el.style.setProperty('display', 'none', 'important')
-      const now = next ? at(next, 'top') : at(el, 'top')
+      const now = mark()
       if (display) el.style.setProperty('display', display, priority)
       else el.style.removeProperty('display')
-      el.setAttribute(ROOM_ATTR, String(Math.max(0, Math.round((before - now) * 100) / 100)))
+      const room = Math.max(0, Math.round((before - now) * 100) / 100)
+      const margin = parseFloat(win.getComputedStyle(el).marginTop) || 0
+      told(el, room, Math.round(Math.max(0, Math.min(margin, room - height)) * 100) / 100)
     }
     if (anchoring) doc.documentElement.style.setProperty('overflow-anchor', anchoring)
     else doc.documentElement.style.removeProperty('overflow-anchor')
@@ -1696,6 +1956,12 @@ function readPage(token, frameWindow) {
         const changed = node.m.hidden ? null : phoneStyles(node, target)
         if (changed) node.ms = changed
       }
+      // A part a click shows is taller on a phone, where its lines wrap more.
+      const rooms = new Map()
+      measureRooms((el, room, lead) => rooms.set(el, { room, lead }))
+      for (const [node, target] of read) {
+        if (typeof node.room === 'number' && !node.m.hidden && rooms.has(target)) Object.assign(node.m, rooms.get(target))
+      }
       added = await readPhoneOnly(read)
       result = {
         width: doc.documentElement.clientWidth,
@@ -1758,7 +2024,10 @@ function readPage(token, frameWindow) {
       el.setAttribute(STICKY_ATTR, '')
       el.style.setProperty('position', 'relative', 'important')
     }
-    measureRooms()
+    measureRooms((el, room, lead) => {
+      el.setAttribute(ROOM_ATTR, String(room))
+      el.setAttribute(LEAD_ATTR, String(lead))
+    })
     win.scrollTo(0, 0)
     // A box that scrolls by itself (a side menu) is read from its top: a
     // script that scrolled it to the open chapter's link would otherwise
@@ -1853,6 +2122,15 @@ function readPage(token, frameWindow) {
     try {
       const state = states[index]
       if (!state) return reply(null, 'no such state')
+      if (state.button) {
+        state.button.click()
+        for (let waited = 0; wordsNow() !== state.words && waited < 600; waited += 60) await settle(60)
+        if (wordsNow() !== state.words) return reply(null, 'the words did not change')
+        // The one button for both leads back from here.
+        if (state.both) state.button.setAttribute(SWITCH_ATTR, '0')
+        await Promise.race([doc.fonts?.ready || Promise.resolve(), settle(1000)])
+        return reply(await snapshot())
+      }
       state.link.click()
       await settle(40)
       if (hiddenRoot(state.part)) await settle(160)
@@ -2027,7 +2305,8 @@ export async function measureHtmlPage(html, { width = 1280, height = 900, timeou
   if (!data) return null
   return {
     ...data,
-    states: (data.states || []).filter((state) => state.data),
+    // `at`: the number its button carries (`switchTo`), whichever others failed.
+    states: (data.states || []).map((state, index) => ({ ...state, at: index + 1 })).filter((state) => state.data),
     // The parts that could not be brought into view, and why.
     unread: (data.states || []).filter((state) => !state.data).map((state) => ({ label: state.label, why: state.why })),
     ranScripts: !!scripted,

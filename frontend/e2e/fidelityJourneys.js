@@ -46,6 +46,28 @@ const journeys = {
       return { before, hit, windows: await visible(page, command), mac: await visible(page, 'brew install tidepool') }
     },
   },
+  ferry: {
+    expected: {
+      opens: { en: 1, tr: 0, cost: 0 },
+      turkish: { hit: 'clicked', en: 0, tr: 1, cost: 1 },
+      fares: { hit: 'clicked', en: 0, tr: 1, cost: 1 },
+      back: { hit: 'clicked', en: 1, tr: 0, cost: 0 },
+    },
+    async run(page) {
+      const shows = async () => ({
+        en: await visible(page, 'The ferry leaves when the bell rings twice'),
+        tr: await visible(page, 'Vapur, çan iki kez çalınca kalkar'),
+        cost: await visible(page, 'Aylık kart dokuz geçişte kendini öder.'),
+      })
+      const press = async (words) => click(page, await visitorMatches(page, frame => frame.getByText(words, { exact: true }).filter({ visible: true })))
+      const opens = await shows()
+      const turkish = { hit: await press('TR'), ...await shows() }
+      // A link of the Turkish page leads to its own section, not to the English one.
+      const fares = { hit: await press('Ücretler'), ...await shows() }
+      const back = { hit: await press('EN'), ...await shows() }
+      return { opens, turkish, fares, back }
+    },
+  },
   landing: {
     expected: { before: 0, open: 'clicked', shown: 1, close: 'clicked', after: 0 },
     async run(page) {
@@ -56,6 +78,37 @@ const journeys = {
       const shown = await visible(page, answer)
       const close = await click(page, question)
       return { before, open, shown, close, after: await visible(page, answer) }
+    },
+  },
+  library: {
+    expected: {
+      opens: { hours: 1, cards: 0, fines: 0 },
+      cards: { hit: 'clicked', hours: 0, cards: 1, fines: 0 },
+      fines: { hit: 'clicked', hours: 0, cards: 0, fines: 1 },
+      back: { hit: 'clicked', hours: 1, cards: 0, fines: 0 },
+      phone: { hit: 'clicked', phone: 1, room: 0 },
+      room: { hit: 'clicked', phone: 0, room: 1 },
+      menu: { links: 1, hit: 'clicked', hash: '#shelves' },
+    },
+    async run(page) {
+      const desk = async () => ({
+        hours: await visible(page, 'Weekdays from nine to seven.'),
+        cards: await visible(page, 'A card takes one minute to make.'),
+        fines: await visible(page, 'Late books cost nothing here.'),
+      })
+      const answers = async () => ({
+        phone: await visible(page, 'Yes, twice, if nobody else is waiting.'),
+        room: await visible(page, 'The room above the harbour is kept quiet.'),
+      })
+      const opens = await desk()
+      const cards = { hit: await clickText(page, 'Cards'), ...await desk() }
+      const fines = { hit: await clickText(page, 'Fines'), ...await desk() }
+      const back = { hit: await clickText(page, 'Hours'), ...await desk() }
+      const phone = { hit: await clickText(page, 'Can I renew by phone?'), ...await answers() }
+      const room = { hit: await clickText(page, 'Is there a quiet room?'), ...await answers() }
+      const link = await visitorMatches(page, frame => frame.getByRole('link', { name: 'Shelves', exact: true }))
+      const menu = { links: link.length, hit: await clickText(page, 'Shelves'), hash: new URL(page.url()).hash }
+      return { opens, cards, fines, back, phone, room, menu }
     },
   },
   portfolio: {

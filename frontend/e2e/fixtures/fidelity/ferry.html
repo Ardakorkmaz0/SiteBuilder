@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>North Quay ferry</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #ffffff; color: #14212b; font: 17px/26px Arial, sans-serif; }
+  h1, h2, p, dl, dd { margin: 0; }
+  a { color: #0b5a7a; }
+  .wrap { max-width: 900px; margin: 0 auto; padding: 0 20px; }
+  .top { display: flex; align-items: center; gap: 24px; height: 60px; }
+  .top b { margin-right: auto; font-size: 19px; }
+  .tongue button { width: 48px; height: 36px; border: 1px solid #b9c7cf; background: #ffffff; color: #14212b; font: 14px Arial, sans-serif; }
+  .tongue button[aria-pressed="true"] { background: #0b5a7a; color: #ffffff; }
+  h1 { margin-top: 48px; font-size: 38px; line-height: 44px; }
+  h2 { margin-top: 44px; font-size: 25px; line-height: 32px; }
+  .lead, .note { max-width: 620px; margin-top: 14px; }
+  .board { margin-top: 18px; padding: 18px 20px; background: #eef4f7; }
+  .foot { margin-top: 60px; padding: 20px 0 40px; border-top: 1px solid #b9c7cf; }
+</style>
+</head>
+<body>
+<header class="wrap top">
+  <b data-t="name">North Quay ferry</b>
+  <a href="#fares" data-t="fares">Fares</a>
+  <div class="tongue"><button type="button" data-lang="en" aria-pressed="true">EN</button><button type="button" data-lang="tr" aria-pressed="false">TR</button></div>
+</header>
+<main class="wrap">
+  <h1 data-t="title">The ferry leaves when the bell rings twice</h1>
+  <p class="lead" data-t="lead">It crosses the harbour in eleven minutes and waits for anyone seen running.</p>
+  <h2 data-t="when">When it crosses</h2>
+  <div class="board"><p data-t="early">From six in the morning it crosses every half hour.</p></div>
+  <h2 id="fares" data-t="cost">What it costs</h2>
+  <p class="note" data-t="price">A crossing costs four coins. Bicycles and dogs cross free.</p>
+  <p class="note" data-t="monthly">A monthly card pays for itself after nine crossings.</p>
+</main>
+<footer class="foot"><div class="wrap" data-t="foot">The harbour office is open on weekdays.</div></footer>
+<script>
+  var words = {
+    tr: {
+      name: 'Kuzey Rıhtım vapuru', fares: 'Ücretler', title: 'Vapur, çan iki kez çalınca kalkar',
+      lead: 'Limanı on bir dakikada geçer ve koşarken görülen herkesi bekler.',
+      when: 'Sefer saatleri', early: 'Sabah altıdan başlayarak her yarım saatte bir geçer.',
+      cost: 'Kaç para', price: 'Bir geçiş dört jetondur. Bisikletler ve köpekler ücretsiz geçer.',
+      monthly: 'Aylık kart dokuz geçişte kendini öder.', foot: 'Liman ofisi hafta içi açıktır.',
+    },
+    en: {},
+  }
+  var parts = Array.from(document.querySelectorAll('[data-t]'))
+  parts.forEach(function (el) { words.en[el.dataset.t] = el.textContent })
+  var tongue = 'en'
+  document.querySelectorAll('[data-lang]').forEach(function (button) {
+    button.addEventListener('click', function () {
+      if (button.dataset.lang === tongue) return
+      tongue = button.dataset.lang
+      document.documentElement.lang = tongue
+      parts.forEach(function (el) { el.textContent = words[tongue][el.dataset.t] })
+      document.querySelectorAll('[data-lang]').forEach(function (other) { other.setAttribute('aria-pressed', String(other === button)) })
+    })
+  })
+</script>
+</body>
+</html>

@@ -474,6 +474,7 @@ const BASE_TURKISH_TRANSLATIONS = {
   '{count} parts of the page are hidden until something shows them (another chapter, a closed menu, an answer). They are not put on the canvas; they stay in the HTML page that is kept.': 'Sayfanın {count} parçası, bir şey onları gösterene kadar gizli (başka bir bölüm, kapalı bir menü, bir cevap). Bunlar tuvale konmaz; saklanan HTML sayfasında kalır.',
   'Reading the page…': 'Sayfa okunuyor…',
   'Reading the page: part {done} of {total}…': 'Sayfa okunuyor: {total} bölümden {done}.…',
+  'A button changes the words of the whole page ({names}). The canvas page keeps each version, and the same buttons switch between them.': 'Bir düğme sayfanın bütün yazılarını değiştiriyor ({names}). Tuval sayfası her hâlini saklar ve aynı düğmeler aralarında geçiş yapar.',
   'The page shows its content in {count} parts, one at a time. The canvas page does the same: its links switch between them.': 'Sayfa içeriğini {count} bölüm hâlinde, birer birer gösteriyor. Tuval sayfası da öyle yapar: bağlantıları bölümler arasında geçiş yapar.',
   'Part of the page on the canvas': 'Tuvalde gösterilen bölüm',
   'Part {count}': 'Bölüm {count}',

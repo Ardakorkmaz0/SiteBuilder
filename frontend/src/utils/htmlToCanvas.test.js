@@ -91,6 +91,16 @@ describe('a full-width part of the page', () => {
     expect(result.components[0].styles.backgroundColor).toBe('transparent')
   })
 
+  it('is looked through when it is <main> with sections in it, and stays one when it is a section itself', () => {
+    const part = (tag, y) => node(tag, [0, y, 1200, 300], { kids: [text('p', [40, y + 40, 400, 24], `At ${y}`)] })
+
+    const main = convert(page([node('main', [0, 0, 1200, 600], { kids: [part('section', 0), part('section', 300)] })]))
+    expect(main.components.map((c) => [c.type, c.layout.y, c.layout.h])).toEqual([['region', 0, 300], ['region', 300, 300]])
+
+    const section = convert(page([node('section', [0, 0, 1200, 600], { kids: [part('div', 0), part('div', 300)] })]))
+    expect(section.components.map((c) => [c.type, c.layout.y, c.layout.h])).toEqual([['region', 0, 600]])
+  })
+
   it('measures "full width" against the page, not the window with its scrollbar', () => {
     const measured = page([node('section', [0, 0, 1185, 300], { kids: [text('p', [40, 40, 300, 24], 'One')] })])
     measured.root.rect.w = 1185
@@ -220,6 +230,25 @@ describe('a box with a look of its own', () => {
     })
   })
 
+  it('that is smaller than the smallest box keeps its border or its roundness, at its own size', () => {
+    const mark = (w, h, s) => convert(page([node('section', [0, 0, 1200, 400], { kids: [node('div', [40, 40, w, h], {}, s)] })])).components[0].children[0]
+    const edge = (colour) => Object.fromEntries(['Top', 'Right', 'Bottom', 'Left'].flatMap((side) => [[`border${side}Width`, '1px'], [`border${side}Style`, 'solid'], [`border${side}Color`, colour]]))
+    const round = Object.fromEntries(['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].map((corner) => [`border${corner}Radius`, '50%']))
+
+    const square = mark(7, 7, { backgroundColor: 'rgb(255, 255, 255)', ...edge('rgb(46, 43, 108)') })
+    expect(square.layout).toEqual({ x: 40, y: 40, w: 8, h: 7 })
+    expect(square.styles).toEqual({
+      backgroundImage: 'linear-gradient(rgb(255, 255, 255), rgb(255, 255, 255)), linear-gradient(rgb(46, 43, 108), rgb(46, 43, 108))',
+      backgroundSize: '5px 5px, 7px 7px',
+      backgroundRepeat: 'no-repeat',
+      backgroundPosition: '1px 1px, left top',
+    })
+    expect(mark(6, 6, { backgroundColor: 'rgb(200, 30, 30)', ...round }).styles).toEqual({
+      backgroundImage: 'radial-gradient(circle at 3px 3px, rgb(200, 30, 30) 3px, transparent 3px)',
+      backgroundRepeat: 'no-repeat',
+    })
+  })
+
   it('with nothing inside it is a plain shape', () => {
     const bar = node('div', [100, 300, 240, 6], { kids: [] }, { backgroundColor: 'rgb(79, 70, 229)', borderTopLeftRadius: '3px', borderTopRightRadius: '3px', borderBottomRightRadius: '3px', borderBottomLeftRadius: '3px' })
     const result = convert(page([node('section', [0, 150, 1200, 400], { kids: [bar] })]))
@@ -345,10 +374,45 @@ describe('more pieces than one parent may hold', () => {
     const result = convert(page([node('section', [0, 0, 1200, 4000], { kids })]))
 
     const groups = result.components[0].children
-    expect(groups.map((g) => [g.type, g.children.length])).toEqual([['container', 40], ['container', 40], ['container', 40], ['container', 10]])
+    // Ten lines left over go with the last forty.
+    expect(groups.map((g) => [g.type, g.children.length])).toEqual([['container', 40], ['container', 40], ['container', 50]])
     expect(groups[1].layout).toEqual({ x: 40, y: 1220, w: 301, h: 1194 })
     expect(groups[1].children[0]).toMatchObject({ props: { text: 'Line 41' }, layout: { x: 0, y: 0 } })
     expect(groups.flatMap((g) => g.children.map((c) => c.props.text))).toHaveLength(130)
+  })
+
+  it('are gathered by the parts of the page they came from, and those that fit stay as they are', () => {
+    // A heading, two columns of thirty lines side by side, and a note under them.
+    const column = (x) => node('ul', [x, 100, 500, 900], {
+      kids: Array.from({ length: 30 }, (_, index) => text('li', [x, 100 + index * 30, 500, 24], `${x < 500 ? 'Left' : 'Right'} ${index + 1}`)),
+    })
+    const result = convert(page([node('section', [0, 0, 1200, 1200], {
+      kids: [text('h2', [40, 20, 600, 40], 'Two columns'), column(40), column(600), text('p', [40, 1040, 600, 24], 'A note')],
+    })]))
+
+    const children = result.components[0].children
+    expect(children.map((c) => [c.type, c.props.text, c.children?.length, c.layout.x, c.layout.y, c.layout.w, c.layout.h]).slice(0, 2)).toEqual([
+      ['heading', 'Two columns', undefined, 40, 20, 601, 40],
+      ['container', undefined, 30, 40, 100, 501, 900],
+    ])
+    // One column is enough: the other thirty lines fit beside it.
+    expect(children).toHaveLength(33)
+    expect(children[1].children.map((c) => c.props.text)).toEqual(Array.from({ length: 30 }, (_, index) => `Left ${index + 1}`))
+    expect(children[32].props.text).toBe('A note')
+  })
+
+  it('are cut where a line can be drawn between them, so no group starts beside the end of another', () => {
+    // Forty-five rows of two, read left and right: after forty blocks comes the middle of a row of three.
+    const rows = Array.from({ length: 45 }, (_, index) => [
+      text('p', [40, 20 + index * 40, 300, 60], `Left ${index}`),
+      text('p', [400, 20 + index * 40, 300, 24], `Right ${index}`),
+    ]).flat()
+    const gap = rows.map((row, index) => (index < 36 ? row : { ...row, rect: { ...row.rect, y: row.rect.y + 60 } }))
+    const groups = convert(page([node('section', [0, 0, 1200, 4000], { kids: gap })])).components[0].children
+
+    expect(groups[0].children).toHaveLength(36)
+    expect(groups[0].layout.y + groups[0].layout.h).toBe(760)
+    expect(groups[1].layout.y).toBe(800)
   })
 
   it('are gathered even when nearly all of them run down the whole box', () => {
@@ -497,6 +561,35 @@ describe('a page that shows its parts one at a time', () => {
     const page = build([[costs(), ['k2', 'k1']]], ['k1'])
 
     expect(page.hiddenKeys).toEqual(['p1', 'k1', 'k2'])
+  })
+
+  it('turns a language on with the button the page has for it, and keeps each language\'s links in it', () => {
+    let n = 0
+    const language = (title, fares, at) => ({
+      ...state([
+        text('button', [900, 20, 48, 36], 'EN', {}, { switchTo: 0 }),
+        text('button', [960, 20, 48, 36], 'TR', {}, { switchTo: 1 }),
+        text('a', [700, 20, 80, 24], fares, {}, { href: '#fares' }),
+        text('h2', [340, 400, 600, 40], title, {}, { id: 'fares' }),
+      ]),
+      at,
+    })
+    const page = canvasPageFromMeasured({
+      ...language('What it costs', 'Fares'),
+      homeLabel: 'EN',
+      states: [{ label: 'TR', at: 1, data: language('Kaç para', 'Ücretler') }],
+    }, { makeId: (type) => `${type}_${(n += 1)}` })
+
+    expect(page.languages).toBe(true)
+    expect(page.parts).toEqual([{ key: 'p0', label: 'EN' }, { key: 'p1', label: 'TR' }])
+    const of = (key) => page.components.filter((c) => c.props.shownBy?.includes(key))
+    const english = [{ do: 'show', keys: ['p0'] }, { do: 'hide', keys: ['p1'] }]
+    const turkish = [{ do: 'show', keys: ['p1'] }, { do: 'hide', keys: ['p0'] }]
+    // The two buttons look the same in both languages here, so they are written once.
+    expect(page.components.filter((c) => c.type === 'button').map((c) => [c.props.text, c.props.onClick])).toEqual([['EN', english], ['TR', turkish]])
+    expect(of('p0').map((c) => [c.props.text, c.props.href, c.props.anchor])).toEqual([['Fares', '#fares', undefined], ['What it costs', undefined, 'fares']])
+    expect(of('p1').map((c) => [c.props.text, c.props.href, c.props.anchor])).toEqual([['Ücretler', '#fares-p1', undefined], ['Kaç para', undefined, 'fares-p1']])
+    expect(JSON.stringify(page.components)).not.toContain('_switchTo')
   })
 
   it('is the page as it opened when it hides nothing a link leads to', () => {
@@ -937,6 +1030,26 @@ describe('a page read at a phone\'s width too', () => {
     // stretched over the item's four lines.
     expect(number.mobileLayout).toEqual({ x: 14, y: 300, w: 23, h: 24 })
     expect(number.stylesMobile).toEqual({ fontSize: '15px', lineHeight: '22px' })
+  })
+
+  it('carries the room a hidden part takes on a phone, where its lines wrap more', () => {
+    const result = convert(phonePage([
+      node('section', [0, 0, 1200, 400], {
+        m: { x: 0, y: 0, w: 390, h: 500 },
+        kids: [node('div', [40, 100, 600, 60], {
+          keys: ['k1'], room: 80, lead: 20, m: { x: 16, y: 140, w: 358, h: 120, room: 140, lead: 20 },
+          kids: [
+            text('p', [40, 110, 600, 24], 'First line', {}, { m: { x: 16, y: 150, w: 358, h: 48 } }),
+            text('p', [40, 134, 600, 24], 'Second line', {}, { m: { x: 16, y: 198, w: 358, h: 48 } }),
+          ],
+        })],
+      }),
+    ]))
+
+    const lines = result.components[0].children
+    // 20px of margin over it and 10px of padding in it come before the first line.
+    expect(lines.map((c) => c.props.rooms)).toEqual([[['k1', 30, 80]], [['k1', 0, 0]]])
+    expect(lines.map((c) => c.props.roomsMobile)).toEqual([[['k1', 30, 140]], undefined])
   })
 
   it('gives a block the text size and padding the page gives it on a phone', () => {

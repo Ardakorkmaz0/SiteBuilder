@@ -2520,7 +2520,9 @@ function SiteEditor() {
       const hidden = report.hidden
       const lines = [
         t('Turn this page into {count} canvas blocks that you can drag, resize and edit?', { count: report.native + report.html }),
-        result.partCount > 1 ? t('The page shows its content in {count} parts, one at a time. The canvas page does the same: its links switch between them.', { count: result.partCount }) : '',
+        result.languages
+          ? t('A button changes the words of the whole page ({names}). The canvas page keeps each version, and the same buttons switch between them.', { names: result.parts.map((part) => part.label).join(', ') })
+          : result.partCount > 1 ? t('The page shows its content in {count} parts, one at a time. The canvas page does the same: its links switch between them.', { count: result.partCount }) : '',
         result.hiddenKeys.length > result.partCount - 1 ? t('What its buttons show and hide stays as it was: hidden until a button shows it.') : '',
         report.html ? t('{count} of them stay HTML blocks: the canvas has no block of its own for them (a table, a form, a video, or text with a link inside it).', { count: report.html }) : '',
         report.tooLarge ? t('{count} parts are too large to carry over and would be left out.', { count: report.tooLarge }) : '',

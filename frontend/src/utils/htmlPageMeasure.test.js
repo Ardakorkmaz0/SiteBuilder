@@ -158,6 +158,43 @@ describe('measureHtmlPage SVG inlining', () => {
     expect(parsed.querySelector('input').getAttribute('id')).toBe('user-email')
   })
 
+  const open = async (body, css = '') => {
+    const reading = await measureHtmlPage(`<!doctype html><html><head><style>${css}</style></head><body>${body}</body></html>`, { width: 1280, height: 900, timeout: 2000 })
+    const all = (node) => [node, ...(node.kids || []).flatMap(all)]
+    return all(reading.root)
+  }
+
+  it('reads a menu item laid out as a row as its picture, its words and its link, not as a picture of them', async () => {
+    const nodes = await open(`<ul>
+      <li><a class="row" href="#shelves"><svg viewBox="0 0 12 12"></svg>Shelves</a></li>
+      <li><a class="row" href="#hours"><span>Hours</span><span class="other">Saatler</span></a></li>
+    </ul>`, // A browser makes a block of what a row holds; jsdom has to be told.
+    '.row { display: inline-flex; } .row > * { display: block; } .row > .other { display: none; } ul { list-style: none; }')
+
+    const links = nodes.filter((node) => node.tag === 'a')
+    expect(links.map((node) => node.href)).toEqual(['#shelves', '#hours'])
+    expect(links.map((node) => node.kids.map((kid) => kid.text ?? kid.kind))).toEqual([['image', 'Shelves'], ['Hours']])
+  })
+
+  it('keeps a heading whose words sit in an element of their own beside the same words hidden', async () => {
+    const nodes = await open('<h2><span>At the desk</span><span class="other">Danışmada</span></h2>', '.other { display: none; }')
+
+    expect(nodes.filter((node) => node.kind === 'text').map((node) => [node.tag, node.text])).toEqual([['h2', 'At the desk']])
+  })
+
+  it('keeps a sentence whole when it holds words it does not show', async () => {
+    const nodes = await open('<dd>iPad Pro<b> and </b><span class="other"> ve </span>Galaxy Tab.</dd>', '.other { display: none; }')
+
+    const sentence = nodes.find((node) => node.tag === 'dd')
+    expect([sentence.kind, sentence.text]).toEqual(['text', 'iPad Pro and Galaxy Tab.'])
+  })
+
+  it('keeps the spaces of a line of code, plain or coloured', async () => {
+    const nodes = await open('<pre><span class="line">  one</span><span class="line">    <b>two</b>  three</span></pre><p>  plain   words </p>', '.line { display: block; white-space: pre-wrap; } b { color: rgb(200, 0, 0); }')
+
+    expect(nodes.filter((node) => node.kind === 'text').map((node) => node.text)).toEqual(['  one', '    two  three', 'plain   words'])
+  })
+
   it('merges inline-only children in text containers into rich runs, emits list item markers, and drops off-screen skip links', async () => {
     const html = `<!doctype html><html><head><style>
       .skip { position: absolute; left: -9999px; top: 0; }

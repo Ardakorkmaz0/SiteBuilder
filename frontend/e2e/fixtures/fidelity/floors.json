@@ -38,18 +38,44 @@
     },
     "blocks": 61
   },
-  "landing": {
+  "ferry": {
     "desktop": {
       "found": 0.97,
-      "near": 0.8,
+      "near": 0.95,
       "images": 1
     },
     "phone": {
       "found": 0.97,
-      "near": 0.7,
+      "near": 0.95,
+      "images": 1
+    },
+    "blocks": 36
+  },
+  "landing": {
+    "desktop": {
+      "found": 0.97,
+      "near": 0.93,
+      "images": 1
+    },
+    "phone": {
+      "found": 0.97,
+      "near": 0.83,
       "images": 1
     },
     "blocks": 71
+  },
+  "library": {
+    "desktop": {
+      "found": 0.97,
+      "near": 0.95,
+      "images": 1
+    },
+    "phone": {
+      "found": 0.97,
+      "near": 0.95,
+      "images": 1
+    },
+    "blocks": 110
   },
   "portfolio": {
     "desktop": {
@@ -67,12 +93,12 @@
   "study-notes": {
     "desktop": {
       "found": 0.97,
-      "near": 0.81,
+      "near": 0.85,
       "images": 1
     },
     "phone": {
       "found": 0.97,
-      "near": 0.53,
+      "near": 0.82,
       "images": 1
     },
     "blocks": 36

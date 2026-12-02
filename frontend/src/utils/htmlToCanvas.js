@@ -145,6 +145,8 @@ function textStyles(s) {
   if (s.textTransform && s.textTransform !== 'none') out.textTransform = s.textTransform
   if (s.textDecorationLine && s.textDecorationLine !== 'none') out.textDecoration = s.textDecorationLine
   if (s.fontVariantNumeric && s.fontVariantNumeric !== 'normal') out.fontVariantNumeric = s.fontVariantNumeric
+  // A heading whose lines the page keeps about as long as each other.
+  if (/^(balance|pretty)$/.test(s.textWrap || '')) out.textWrap = s.textWrap
   for (const key of Object.keys(out)) if (!out[key]) delete out[key]
   return out
 }
@@ -179,6 +181,26 @@ function place(rect, origin, grow = 0) {
 const MIN_W = 8
 const MIN_H = 4
 
+// A dot or a small square with a border (a list's own bullets), smaller than
+// the smallest box: drawn inside it at its own size, round or framed as it was.
+function smallMark(look, w, h, colour) {
+  const [, width, , edge] = /^([\d.]+)px (\w+) (.+)$/.exec(look.border || '') || []
+  const line = width ? Math.max(1, Math.round(px(width))) : 0
+  const round = /%$/.test(look.borderRadius || '') ? px(look.borderRadius) >= 50 : px(look.borderRadius) >= Math.min(w, h) / 2
+  if (round && Math.abs(w - h) <= 1 && w > 1) {
+    const r = Math.min(w, h) / 2
+    const fill = line ? `${colour} ${r - line}px, ${edge} ${r - line}px, ${edge} ${r}px` : `${colour} ${r}px`
+    return { backgroundImage: `radial-gradient(circle at ${r}px ${r}px, ${fill}, transparent ${r}px)`, backgroundRepeat: 'no-repeat' }
+  }
+  if (!line || w <= line * 2 || h <= line * 2) return null
+  return {
+    backgroundImage: `linear-gradient(${colour}, ${colour}), linear-gradient(${edge}, ${edge})`,
+    backgroundSize: `${w - line * 2}px ${h - line * 2}px, ${w}px ${h}px`,
+    backgroundRepeat: 'no-repeat',
+    backgroundPosition: `${line}px ${line}px, left top`,
+  }
+}
+
 // A plain painted box: a line, a bar, a shape. A box thinner than the canvas
 // keeps is drawn at its true thickness inside the smallest box there is, so
 // a 1px line under a header stays 1px and does not become a 4px band.
@@ -189,6 +211,8 @@ function shape(ctx, look, rect, origin, corner = 'left top') {
   drawnAt.set(layout, { x: rect.x, y: rect.y, w: rect.w, h: rect.h })
   if (w >= MIN_W && h >= MIN_H) return block(ctx, 'spacer', {}, look, layout)
   const colour = look.backgroundColor || 'transparent'
+  const mark = smallMark(look, w, h, colour)
+  if (mark) return block(ctx, 'spacer', {}, mark, layout)
   if (corner.includes('bottom')) layout.y = Math.max(0, layout.y - (layout.h - h))
   if (corner.includes('right')) layout.x = Math.max(0, layout.x - (layout.w - w))
   return block(ctx, 'spacer', {}, {
@@ -303,6 +327,12 @@ function phoneLayouts(components, ctx, origin) {
       const onPhone = box && styleFrom ? phoneLook(c, styleFrom, own) : null
       if (onPhone) c.stylesMobile = { ...(c.stylesMobile || {}), ...onPhone }
       if (box && c._from && phoneOnlyUp(c._from)) c.hidden = true
+      if (box && c._rooms) {
+        const rooms = c._rooms.map(({ room, unit }) => (typeof unit?.m?.room === 'number'
+          ? [room[0], fine(Math.max(0, box.y - unit.m.y + (unit.m.lead || 0))), fine(unit.m.room)]
+          : room))
+        if (JSON.stringify(rooms) !== JSON.stringify(c.props.rooms)) c.props = { ...c.props, roomsMobile: rooms }
+      }
       if (box === null) c.hiddenMobile = true
       else if (box) {
         c.mobileLayout = {
@@ -351,6 +381,7 @@ function strip(list) {
     delete c._from
     delete c._drawn
     delete c._phone
+    delete c._rooms
     if (Array.isArray(c.children)) strip(c.children)
   }
   return list
@@ -487,8 +518,10 @@ function leaf(n, origin, ctx, href) {
     return [...under, block(ctx, 'heading', { text: n.text, level: HEADINGS[n.tag], ...rich, ...(target ? { href: target } : {}) }, styles, layout)]
   }
   if (pressable) {
-    // A button's words sit in the middle of it.
-    return [block(ctx, 'button', { text: n.text, href: target || '', icon: '' }, { backgroundColor: 'transparent', ...styles, textAlign: 'center' }, layout)]
+    // A button's words sit in the middle of it. A line on one side of it (the
+    // one between two joined buttons) lies over its colour.
+    const pressed = block(ctx, 'button', { text: n.text, href: target || '', icon: '' }, { backgroundColor: 'transparent', ...styles, textAlign: 'center' }, layout)
+    return alphaOf(n.s.backgroundColor) > 0 ? [pressed, ...under] : [...under, pressed]
   }
   return [...under, block(ctx, 'text', { text: n.text, ...rich, ...(target ? { href: target } : {}) }, styles, layout)]
 }
@@ -542,11 +575,117 @@ const subtreeDepth = (c) => (Array.isArray(c?.children) && c.children.length
   ? 1 + Math.max(...c.children.map(subtreeDepth))
   : 0)
 
-// A parent holds at most MAX_CHILDREN blocks. More than that are gathered,
-// in reading order, into plain containers the eye cannot see, within the
-// remaining server nesting budget (`maxLevels`).
-function fitChildren(children, ctx, maxLevels = 2) {
+// How many blocks a group is made with at most: an owner has room to add some
+// before the group is full.
+const GROUP_MOST = MAX_CHILDREN - 8
+
+// `parts` (blocks, or pieces of the page holding several) in their order, cut
+// into runs of about GROUP_SIZE blocks. Each cut is made where a line can be
+// drawn across the page between two parts, or else where the runs overlap the
+// least: a group that started beside the end of the one before it would not
+// move up with it when something above is hidden (reflowLevel in pageShow.js),
+// and the end of the page was left behind, or cut off. A part too large for a
+// group stands alone.
+function runsOf(parts) {
+  const runs = []
+  for (let start = 0; start < parts.length;) {
+    let count = 0
+    let reach = -Infinity
+    let best = null
+    for (let at = start; at < parts.length && (at === start || count + blocksIn(parts[at]) <= GROUP_MOST); at += 1) {
+      count += blocksIn(parts[at])
+      reach = Math.max(reach, bottomOf(parts[at]))
+      const next = parts[at + 1]
+      // A line a pixel thick is kept a little taller than it is drawn.
+      const overlap = next ? Math.max(0, reach - topOf(next) - MIN_H) : 0
+      const far = next ? Math.abs(count - GROUP_SIZE) : 0
+      if (!best || overlap < best.overlap || (overlap === best.overlap && far <= best.far)) best = { end: at + 1, overlap, far }
+    }
+    runs.push(parts.slice(start, best.end))
+    start = best.end
+  }
+  return runs
+}
+const blocksIn = (part) => (part.parts ? part.count : 1)
+const blocksOf = (part) => (part.parts ? part.parts.flatMap(blocksOf) : [part])
+const topOf = (part) => (part.parts ? Math.min(...part.parts.map(topOf)) : part.layout.y)
+const bottomOf = (part) => (part.parts ? Math.max(...part.parts.map(bottomOf)) : part.layout.y + part.layout.h)
+const piece = (node, parts) => (parts.length === 1 ? parts[0] : { node, parts, count: parts.reduce((sum, part) => sum + blocksIn(part), 0) })
+
+// The blocks made from what `n` holds, as the pieces of the page they came
+// from: an element with the blocks and the elements in it, in page order.
+function piecesOf(children, n, ctx) {
+  const made = new Map([[n, []]])
+  const partsOf = (node) => {
+    if (made.has(node)) return made.get(node)
+    const holder = ctx.parentOf.has(node) && ctx.parentOf.get(node) ? partsOf(ctx.parentOf.get(node)) : null
+    if (!holder) return null
+    const parts = []
+    made.set(node, parts)
+    holder.push({ node, parts })
+    return parts
+  }
+  for (const c of children) (partsOf(c._from) || made.get(n)).push(c)
+  const settled = (parts) => parts.map((part) => (part.parts ? piece(part.node, settled(part.parts)) : part))
+  return settled(made.get(n))
+}
+
+// Blocks gathered into one plain container the eye cannot see. Made from an
+// element of the page it is that element's box, on the phone too.
+function groupBox(members, node, origin, ctx) {
+  let x = Math.min(...members.map((c) => c.layout.x))
+  let y = Math.min(...members.map((c) => c.layout.y))
+  let right = Math.max(...members.map((c) => c.layout.x + c.layout.w))
+  let bottom = Math.max(...members.map((c) => c.layout.y + c.layout.h))
+  if (node && origin) {
+    const box = place(node.rect, origin)
+    x = Math.min(x, box.x)
+    y = Math.min(y, box.y)
+    right = Math.max(right, box.x + box.w)
+    bottom = Math.max(bottom, box.y + box.h)
+  }
+  ctx.report.native += 1
+  return {
+    id: ctx.id('container'),
+    type: 'container',
+    props: {},
+    styles: { backgroundColor: 'transparent', padding: '0px', borderRadius: '0px' },
+    layout: { x, y, w: right - x, h: bottom - y },
+    children: members.map((c) => ({ ...c, layout: { ...c.layout, x: c.layout.x - x, y: c.layout.y - y } })),
+    ...(node && origin ? { _from: node, _drawn: { x: origin.x + x, y: origin.y + y, w: right - x, h: bottom - y } } : {}),
+  }
+}
+
+// Too many blocks for one parent, gathered by the elements of the page they
+// came from: a column, a list, a part of the page is a container of its own,
+// the one with the most blocks first, until the rest fits. What belongs
+// together stays together (what a button hides is not split over two groups),
+// and groups that stand beside each other on the desktop still stand one under
+// the other on a phone, where the page puts the second column after the first.
+// Null when the page has no such elements.
+function gatherPieces(children, n, origin, ctx) {
+  let parts = piecesOf(children, n, ctx)
+  const whole = new Set()
+  const taken = (part) => (whole.has(part) ? 1 : blocksIn(part))
+  while (parts.reduce((sum, part) => sum + taken(part), 0) > GROUP_MOST) {
+    const open = parts.filter((part) => part.parts && !whole.has(part))
+    if (!open.length) return null
+    const next = open.reduce((most, part) => (part.count > most.count ? part : most))
+    if (next.count <= GROUP_MOST) whole.add(next)
+    // Larger than a group: its own parts, the small ones in runs.
+    else parts = parts.flatMap((part) => (part === next ? runsOf(next.parts).map((run) => piece(null, run)) : [part]))
+  }
+  return parts.flatMap((part) => (whole.has(part) ? [groupBox(blocksOf(part), part.node, origin, ctx)] : blocksOf(part)))
+}
+
+// A parent holds at most MAX_CHILDREN blocks. More than that are gathered into
+// plain containers, within the remaining server nesting budget (`maxLevels`):
+// by the elements of the page they came from (`n`, whose blocks count from
+// `origin`), or where that does not do, in reading order.
+function fitChildren(children, ctx, maxLevels = 2, n = null, origin = null) {
   if (children.length <= MAX_CHILDREN || maxLevels <= 0) return children
+  const pieces = n && gatherPieces(children, n, origin, ctx)
+  if (pieces) return pieces
   const size = maxLevels === 1 && children.length > MAX_CHILDREN * GROUP_SIZE
     ? Math.min(MAX_CHILDREN, Math.ceil(children.length / MAX_CHILDREN))
     : GROUP_SIZE
@@ -568,24 +707,12 @@ function fitChildren(children, ctx, maxLevels = 2) {
     return fitChildren([...tall, ...groupedRest], ctx, maxLevels)
   }
   const ordered = [...children].sort((a, b) => a.layout.y - b.layout.y || a.layout.x - b.layout.x)
-  const groups = []
-  for (let start = 0; start < ordered.length; start += size) {
-    const members = ordered.slice(start, start + size)
-    const x = Math.min(...members.map((c) => c.layout.x))
-    const y = Math.min(...members.map((c) => c.layout.y))
-    const right = Math.max(...members.map((c) => c.layout.x + c.layout.w))
-    const bottom = Math.max(...members.map((c) => c.layout.y + c.layout.h))
-    ctx.report.native += 1
-    groups.push({
-      id: ctx.id('container'),
-      type: 'container',
-      props: {},
-      styles: { backgroundColor: 'transparent', padding: '0px', borderRadius: '0px' },
-      layout: { x, y, w: right - x, h: bottom - y },
-      children: members.map((c) => ({ ...c, layout: { ...c.layout, x: c.layout.x - x, y: c.layout.y - y } })),
-    })
+  let runs = size === GROUP_SIZE ? runsOf(ordered) : []
+  if (!runs.length || runs.length > MAX_CHILDREN) {
+    runs = []
+    for (let start = 0; start < ordered.length; start += size) runs.push(ordered.slice(start, start + size))
   }
-  return fitChildren(groups, ctx, maxLevels - 1)
+  return fitChildren(runs.map((members) => groupBox(members, null, null, ctx)), ctx, maxLevels - 1)
 }
 
 function pinBlocks(blocks, origin, n, ctx) {
@@ -609,23 +736,29 @@ function pinBlocks(blocks, origin, n, ctx) {
 // (htmlPageMeasure.js explore), carried by every block made from it.
 // The room the element took on the page (how far what followed it moved up
 // when it was hidden, as the reading measured it) rides on the topmost of
-// its blocks, counted from the element's own top; the others give up none
+// its blocks, counted from where that room starts (the margin over the
+// element, `lead`, is part of it); the others give up none
 // of their own, as they lie inside it. See reflowLevel in utils/pageShow.js.
 function marked(made, n, origin) {
   if (!made.length) return
   if (n.showEntrance && made.length === 1 && made[0].type !== 'html') {
     made[0].props = { ...made[0].props, showEntrance: n.showEntrance }
   }
+  if (n.switchTo !== undefined) for (const b of made) b.props = { ...b.props, _switchTo: n.switchTo }
   if (!n.keys?.length && !n.actions?.length) return
   const measured = n.keys?.length && typeof n.room === 'number' && origin
-  const top = measured ? n.rect.y - origin.y : 0
+  const top = measured ? n.rect.y - origin.y - (n.lead || 0) : 0
   const first = made.reduce((high, b) => (b.layout.y < high.layout.y ? b : high), made[0])
   for (const b of made) {
     if (n.keys?.length) b.props = { ...b.props, shownBy: [...new Set([...(b.props.shownBy || []), ...n.keys])].slice(0, 16) }
     if (measured) {
       const had = new Set((b.props.rooms || []).map(([key]) => key))
       const mine = n.keys.filter((key) => !had.has(key)).map((key) => (b === first ? [key, fine(Math.max(0, b.layout.y - top)), fine(n.room)] : [key, 0, 0]))
-      if (mine.length) b.props = { ...b.props, rooms: [...(b.props.rooms || []), ...mine].slice(0, 16) }
+      if (mine.length) {
+        b.props = { ...b.props, rooms: [...(b.props.rooms || []), ...mine].slice(0, 16) }
+        // The room it takes on a phone is known once its place there is.
+        b._rooms = [...(b._rooms || []), ...mine.map((room) => ({ room, unit: b === first ? n : null }))].slice(0, 16)
+      }
     }
     if (n.actions?.length && !b.props.onClick) b.props = { ...b.props, onClick: n.actions }
   }
@@ -665,7 +798,7 @@ function walkNode(n, out, origin, depth, ctx, href) {
       if (children.length) {
         const innerMax = children.reduce((max, c) => Math.max(max, subtreeDepth(c)), 0)
         const budget = Math.max(1, MAX_NESTING_DEPTH - 1 - innerMax)
-        const box = block(ctx, 'container', {}, { backgroundColor: 'transparent', padding: '0px', borderRadius: '0px' }, place(n.rect, origin), fitChildren(children, ctx, budget))
+        const box = block(ctx, 'container', {}, { backgroundColor: 'transparent', padding: '0px', borderRadius: '0px' }, place(n.rect, origin), fitChildren(children, ctx, budget, n, { x: n.rect.x, y: n.rect.y }))
         pin(box, n, ctx)
         out.push(...named([box], n, ctx))
       }
@@ -689,7 +822,7 @@ function walkNode(n, out, origin, depth, ctx, href) {
     const innerMax = children.reduce((max, c) => Math.max(max, subtreeDepth(c)), 0)
     const reservedTop = depth === 0 ? 0 : 1
     const budget = Math.max(1, MAX_NESTING_DEPTH - 1 - depth - reservedTop - innerMax)
-    const box = block(ctx, 'container', {}, styles, layout, fitChildren(children, ctx, budget))
+    const box = block(ctx, 'container', {}, styles, layout, fitChildren(children, ctx, budget, n, innerOrigin(n)))
     if (depth === 0 && isPinnedPos(n.s.position)) pin(box, n, ctx)
     out.push(...named([box], n, ctx))
     return
@@ -811,7 +944,7 @@ function section(n, ctx) {
     backgroundColor: 'transparent',
     ...boxStyles(n.s),
     overflow: 'hidden',
-  }, { x: 0, y: Math.max(0, Math.round(n.rect.y)), w: ctx.width, h: Math.max(8, Math.ceil(n.rect.h)) }, fitChildren(children, ctx, budget))
+  }, { x: 0, y: Math.max(0, Math.round(n.rect.y)), w: ctx.width, h: Math.max(8, Math.ceil(n.rect.h)) }, fitChildren(children, ctx, budget, n, innerOrigin(n)))
   if (isPinnedPos(n.s.position)) pin(box, n, ctx)
   return box
 }
@@ -832,7 +965,9 @@ function band(kid, out, ctx) {
     return
   }
   const kids = kid.kids || []
-  const wrapper = !kid.showEntrance && !isPainted(kid.s) && !SEMANTIC.has(kid.tag) && kids.length > 0 && kids.every((inner) => !inner.kind && isWide(inner, ctx))
+  // <main> with sections in it is no section itself: they are.
+  const holdsSections = kids.filter((inner) => SEMANTIC.has(inner.tag)).length > 1
+  const wrapper = !kid.showEntrance && !isPainted(kid.s) && (!SEMANTIC.has(kid.tag) || holdsSections) && kids.length > 0 && kids.every((inner) => !inner.kind && isWide(inner, ctx))
   if (wrapper) {
     const first = out.length
     bands(kid, out, ctx)
@@ -980,6 +1115,38 @@ function headingOf(list) {
   return scan(nonChrome, 'h1') || scan(nonChrome, '') || scan(list, '')
 }
 
+// The buttons that change the page's language turn on the part that holds it
+// (`keyAt`: the part of each number the reading gave them).
+function withSwitches(list, keyAt) {
+  return list.map((c) => {
+    const children = Array.isArray(c.children) ? { children: withSwitches(c.children, keyAt) } : {}
+    if (c.props?._switchTo === undefined) return { ...c, ...children }
+    const { _switchTo, ...props } = c.props
+    const key = keyAt?.get(_switchTo)
+    if (key) props.onClick = [{ do: 'show', keys: [key] }, { do: 'hide', keys: [...keyAt.values()].filter((other) => other !== key) }]
+    return { ...c, props, ...children }
+  })
+}
+
+// Both languages name their sections alike (#prices), and a link leads to the
+// first block that answers: from the second language, to the first one. Each
+// language after the first gets names of its own, and its links lead to them.
+function withOwnAnchors(list, key) {
+  const named = []
+  const collect = (blocks) => blocks.forEach((c) => {
+    if (c.props?.anchor) named.push(c.props.anchor)
+    collect(c.children || [])
+  })
+  collect(list)
+  const own = new Map([...new Set(named)].map((anchor) => [anchor, `${anchor.slice(0, 56).replace(/[-_]+$/, '')}-${key}`]))
+  const renamed = (blocks) => blocks.map((c) => ({
+    ...c,
+    ...(c.props?.anchor ? { props: { ...c.props, anchor: own.get(c.props.anchor) } } : {}),
+    ...(Array.isArray(c.children) ? { children: renamed(c.children) } : {}),
+  }))
+  return retargetAll(renamed(list), own)
+}
+
 const withKey = (c, key) => ({ ...c, props: { ...c.props, shownBy: [...new Set([key, ...(c.props.shownBy || [])])].slice(0, 16) } })
 
 // A page that shows its parts one at a time (chapters, tabs) stays one page,
@@ -993,7 +1160,12 @@ export function canvasPageFromMeasured(measured, { makeId = randomId } = {}) {
   const baseBuilt = buildMeasured(measured, { makeId })
   const offOf = (data) => (Array.isArray(data?.offKeys) ? data.offKeys : [])
   const states = (measured?.states || []).filter((state) => state?.data?.root)
-  if (!states.length) return { ...baseBuilt.page, parts: [], hiddenKeys: offOf(measured), partCount: 1 }
+  if (!states.length) {
+    return { ...baseBuilt.page, components: withSwitches(baseBuilt.page.components, null), parts: [], hiddenKeys: offOf(measured), partCount: 1 }
+  }
+  // Languages, not chapters: the header of each is in its own words, though
+  // its links lead to the same places.
+  const languages = typeof measured.homeLabel === 'string'
   const stateBuilt = states.map((state) => buildMeasured(state.data, { makeId }))
   const allRenames = new Map(baseBuilt.renames)
   for (const built of stateBuilt) {
@@ -1006,27 +1178,28 @@ export function canvasPageFromMeasured(measured, { makeId = randomId } = {}) {
   const shared = new Set(page.components.map(look).filter((drawn) => looks.every((set) => set.has(drawn))))
   const sharedChrome = new Set(
     page.components
-      .filter((c) => !shared.has(look(c)) && isChrome(c))
+      .filter((c) => !languages && !shared.has(look(c)) && isChrome(c))
       .map(chromeLook)
       .filter((drawn) => chromeLooks.every((set) => set.has(drawn))),
   )
   const isShared = (c) => shared.has(look(c)) || (isChrome(c) && sharedChrome.has(chromeLook(c)))
   const own = (list) => list.filter((c) => !isShared(c))
-  const parts = [{ key: 'p0', label: headingOf(own(page.components)) || page.title || 'Start' }]
-  const components = [
+  const parts = [{ key: 'p0', label: (languages && measured.homeLabel) || headingOf(own(page.components)) || page.title || 'Start' }]
+  let components = [
     ...page.components.filter(isShared),
     ...own(page.components).map((c) => withKey(c, 'p0')),
   ]
   const report = { ...page.report, hidden: 0 }
   made.forEach((part, index) => {
     const key = `p${index + 1}`
-    const mine = own(part.components)
+    const mine = languages ? withOwnAnchors(own(part.components), key) : own(part.components)
     parts.push({ key, label: states[index].label || headingOf(mine) || `Part ${index + 2}` })
     components.push(...mine.map((c) => withKey(c, key)))
     tally(mine, report)
     report.tooLarge += Math.max(0, part.report.tooLarge - page.report.tooLarge)
   })
   keepFirstAnchors(components)
+  components = withSwitches(components, languages ? new Map([[0, 'p0'], ...states.map((state, index) => [state.at, `p${index + 1}`])]) : null)
   const hiddenKeys = [...new Set([...parts.slice(1).map((part) => part.key), offOf(measured), ...states.map((state) => offOf(state.data))].flat())]
   return {
     ...page,
@@ -1036,5 +1209,6 @@ export function canvasPageFromMeasured(measured, { makeId = randomId } = {}) {
     parts,
     hiddenKeys,
     partCount: parts.length,
+    languages,
   }
 }
