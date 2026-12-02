@@ -392,6 +392,31 @@ describe('a reading of the page is only laid over the document it was taken from
     expect(source).toContain('class="is-open"')
     expect(screen.queryByTitle('Reading the page')).toBeNull()
   })
+
+  it('keeps the reading Edit took, over one from an earlier look at the page', () => {
+    openEditedThenReseed()
+    reportLiveState(screen.getByTitle('Reading the page'), EDITED.replace('<h1 ', '<h1 class="is-open" '))
+    fireEvent.click(screen.getByRole('button', { name: 'View' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    // Nothing was edited in between, so there is nothing to read again.
+    expect(screen.queryByTitle('Reading the page')).toBeNull()
+    expect(screen.getByTitle('site').getAttribute('srcdoc')).toContain('class="is-open"')
+  })
+
+  it('works on what View reads only when Edit opens, and then on the newest', () => {
+    render(mount(OPENED, createRef()))
+    const parsed = vi.spyOn(DOMParser.prototype, 'parseFromString')
+    for (const state of ['first', 'second', 'third']) {
+      reportLiveState(screen.getByTitle('site'), OPENED.replace('<body>', `<body class="${state}">`))
+    }
+    expect(parsed).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    const source = screen.getByTitle('site').getAttribute('srcdoc')
+    expect(source).toContain('class="third"')
+    expect(source).not.toContain('class="second"')
+    parsed.mockRestore()
+  })
 })
 
 // Edit takes a reading of the page off-screen, and laying it over the edit

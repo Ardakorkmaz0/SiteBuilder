@@ -8,8 +8,8 @@ import {
   withViewportMeta,
 } from '../../utils/htmlRuntime.js'
 import { insertBeforeClosingTag } from '../../utils/htmlInsert.js'
-import { MAX_FILE_BYTES } from '../../utils/sanitize.js'
 import { liveStateDiff, withLiveState } from '../../utils/htmlLiveState.js'
+import { STATE_REPORTER_SCRIPT } from '../../utils/htmlStateReporter.js'
 import { DEVICES, isMobileDevice, responsivePcSize } from '../../utils/htmlDevices.js'
 import PhoneFrame from './PhoneFrame.jsx'
 import LaptopFrame from './LaptopFrame.jsx'
@@ -508,59 +508,6 @@ export function installSelectionResizeChrome(
   updateSelectionResizeChrome(doc, el)
 }
 
-// View is the only mode that runs the page's own scripts, so it is the only
-// place that can see what they do: the CSS a CDN framework builds, and the
-// state an interaction leaves behind (a dark class, an opened accordion). It
-// reports both to the editor, which lends them to Edit mode — where scripts
-// never run. Builder-injected stylesheets are skipped; Edit has its own.
-const STATE_REPORTER_SCRIPT = `<script data-pwb-state-reporter>(function () {
-  var SKIP = '[data-builder-runtime-style],[data-builder-motion-style],[data-builder-interactive-style],[data-pwb-injected]'
-  var lastCss = ''
-  var lastHtml = ''
-  function collect() {
-    var out = []
-    var total = 0
-    var styles = document.querySelectorAll('style')
-    for (var i = 0; i < styles.length; i++) {
-      var el = styles[i]
-      if (el.matches && el.matches(SKIP)) continue
-      var text = el.textContent || ''
-      if (!text || total + text.length > ${MAX_FILE_BYTES}) continue
-      total += text.length
-      out.push(text)
-    }
-    var css = out.join('\\n')
-    var html = ''
-    try {
-      html = document.documentElement.outerHTML || ''
-    } catch (e) {}
-    if (html.length > ${MAX_FILE_BYTES}) html = ''
-    if (css === lastCss && html === lastHtml) return
-    lastCss = css
-    lastHtml = html
-    parent.postMessage({ type: 'pwb-live-state', styles: out, html: html }, '*')
-  }
-  var timer = null
-  function schedule() {
-    if (timer) clearTimeout(timer)
-    timer = setTimeout(collect, 350)
-  }
-  window.addEventListener('load', schedule)
-  schedule()
-  // A framework that builds its stylesheet in the browser keeps rebuilding it
-  // as the DOM changes, and an interaction is a DOM change too — so watch
-  // instead of reading once.
-  try {
-    new MutationObserver(schedule).observe(document.documentElement, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ['style', 'class', 'hidden', 'open', 'data-mobile-open', 'data-pwb-show', 'data-pwb-part'],
-      characterData: true,
-    })
-  } catch (e) {}
-})()</scr` + `ipt>`
-
 function withViewExtras(html, scrollIndex) {
   let inject = ANCHOR_REPORTER_SCRIPT + STATE_REPORTER_SCRIPT
   if (scrollIndex != null && scrollIndex >= 0) inject += scrollOnceScript(scrollIndex)
@@ -584,6 +531,14 @@ function authoredStyleText(source) {
   } catch {
     return new Set()
   }
+}
+
+// What a reading adds to the document it was taken from: the CSS the document
+// does not carry itself, and the page as its scripts left it.
+function generatedFrom(reading) {
+  const authored = authoredStyleText(reading.of)
+  const css = reading.styles.filter((text) => !authored.has(text)).join('\n')
+  return { key: documentKey(reading.seed), seed: reading.seed, css, live: reading.live }
 }
 
 function HtmlWorkspace({
@@ -1034,6 +989,12 @@ function HtmlWorkspace({
   // reading has and the document lacks is not something a script did — it is
   // what the user changed since.
   const [generated, setGenerated] = useState(null)
+  // The newest reading View took. It is drawn in Edit only, so it becomes state
+  // there (switchMode): a page that changes by itself is read again and again,
+  // and each reading used to draw the whole workspace anew.
+  const viewReadingRef = useRef(null)
+  // A reading from an earlier look at the page is older than the one Edit took.
+  useEffect(() => { if (mode === 'view') viewReadingRef.current = null }, [mode])
 
   useEffect(() => {
     const onMessage = (e) => {
@@ -1042,14 +1003,14 @@ function HtmlWorkspace({
       if (!fromStage && !fromMeasure) return
       if (e.data?.type === 'pwb-live-state') {
         const styles = Array.isArray(e.data.styles) ? e.data.styles.filter((s) => typeof s === 'string') : []
-        const authored = authoredStyleText(htmlRef.current)
-        const css = styles.filter((text) => !authored.has(text)).join('\n')
         const live = typeof e.data.html === 'string' ? e.data.html : ''
         // Bind to the edit seed while editing: the committed `html` string is
         // rewritten on every serialize, which used to look like a new page
         // and reseat the iframe on the pre-edit seed ("every change reverts").
-        const bind = modeRef.current === 'edit' ? editSeedRef.current : htmlRef.current
-        setGenerated({ key: documentKey(bind), seed: bind, css, live })
+        const editing = modeRef.current === 'edit'
+        const reading = { of: htmlRef.current, seed: editing ? editSeedRef.current : htmlRef.current, styles, live }
+        if (editing) setGenerated(generatedFrom(reading))
+        else viewReadingRef.current = reading
         return
       }
       if (fromMeasure) return
@@ -1144,6 +1105,7 @@ function HtmlWorkspace({
     if (next === 'edit') {
       if (assemble) assemble(currentHtml, { forEdit: true }).then(setEditSeed)
       else setEditSeed(currentHtml)
+      if (viewReadingRef.current) setGenerated(generatedFrom(viewReadingRef.current))
     }
     if (next === 'source') setSourceDraft(currentHtml)
     clearSelection() // the selected node dies with the edit document
