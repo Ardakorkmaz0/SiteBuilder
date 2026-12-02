@@ -51,3 +51,35 @@ describe('a part of the app that cannot be loaded', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
   })
 })
+
+describe('a part of the app asked for before it is wanted', () => {
+  const part = (words) => ({ default: () => <p>{words}</p> })
+
+  it('is drawn at once when it is there, with no waiting screen first', async () => {
+    const waited = vi.fn(() => <p>loading</p>)
+    const Waiting = () => waited()
+    const Ready = lazyChunk(async () => part('the part'))
+    const NotAsked = lazyChunk(async () => part('the other part'))
+    await Ready.preload()
+    expect(Ready.isLoaded()).toBe(true)
+
+    render(<Suspense fallback={<Waiting />}><Ready /></Suspense>)
+    expect(screen.getByText('the part')).toBeTruthy()
+    expect(waited).not.toHaveBeenCalled()
+
+    render(<Suspense fallback={<Waiting />}><NotAsked /></Suspense>)
+    expect(waited).toHaveBeenCalled()
+    await screen.findByText('the other part')
+  })
+
+  it('is fetched once, however often it is asked for, and again after it could not be had', async () => {
+    const fetched = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(part('here'))
+    const Part = lazyChunk(fetched)
+    await expect(Part.preload()).rejects.toThrow('offline')
+    expect(Part.isLoaded()).toBe(false)
+    await Promise.all([Part.preload(), Part.preload()])
+    render(<Suspense fallback={null}><Part /></Suspense>)
+    expect(screen.getByText('here')).toBeTruthy()
+    expect(fetched).toHaveBeenCalledTimes(2)
+  })
+})

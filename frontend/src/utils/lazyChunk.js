@@ -7,7 +7,12 @@
 // lazyChunk retries once (a dropped connection is the common case), and
 // isChunkLoadError lets the error screen tell "this tab is older than the
 // app" apart from a real bug, and say "reload" instead of "something broke".
-import { lazy } from 'react'
+//
+// A part can be asked for before it is wanted (`preload`), and one that is
+// there is drawn at once. React.lazy alone always waits for a promise, so it
+// always shows the Suspense fallback first, and React keeps a fallback on the
+// screen for at least 300 ms, however fast the part came.
+import { createElement, lazy } from 'react'
 
 // Chrome, Firefox and Safari word it differently; Vite adds its own for CSS.
 const CHUNK_ERROR = /dynamically imported module|Importing a module script failed|Failed to load module script|error loading dynamically imported module|Unable to preload CSS/i
@@ -29,5 +34,21 @@ export async function importWithRetry(factory, { retries = 1, delayMs = 1200 } =
 }
 
 export function lazyChunk(factory) {
-  return lazy(() => importWithRetry(factory))
+  let part = null
+  let coming = null
+  const preload = () => {
+    coming ||= importWithRetry(factory).then(
+      (module) => { part = module.default; return module },
+      // Asked for again, it is fetched again.
+      (error) => { coming = null; throw error },
+    )
+    return coming
+  }
+  const Later = lazy(preload)
+  // Later is never on the screen itself: by the time it can be drawn, the part
+  // is there, and the one takes the other's place before anything is shown.
+  const Chunk = (props) => createElement(part || Later, props)
+  Chunk.preload = preload
+  Chunk.isLoaded = () => !!part
+  return Chunk
 }

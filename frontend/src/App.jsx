@@ -1,5 +1,6 @@
-import { Suspense, useLayoutEffect } from 'react'
+import { Suspense, useEffect, useLayoutEffect, useState } from 'react'
 import { lazyChunk } from './utils/lazyChunk.js'
+import { EditorPage, forgetSite, siteIdOf } from './utils/openEditor.js'
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom'
 import LoginPage from './pages/LoginPage.jsx'
 import RegisterPage from './pages/RegisterPage.jsx'
@@ -11,6 +12,7 @@ import LanguageProvider from './i18n/LanguageProvider.jsx'
 import { useLanguage } from './i18n/useLanguage.js'
 import UiThemeProvider from './ui/UiThemeProvider.jsx'
 import AppErrorBoundary from './components/AppErrorBoundary.jsx'
+import ScreenWait from './components/ScreenWait.jsx'
 import { rememberVisit } from './utils/lastVisited.js'
 import { markSurface } from './ui/surface.js'
 
@@ -21,8 +23,7 @@ import { markSurface } from './ui/surface.js'
 // on /login, /register, or /  (the dashboard) shouldn't pay for any of that
 // up front. React.lazy splits each off into its own chunk that streams in only
 // when the matching route mounts; the Suspense fallback keeps the UI from
-// flashing blank between chunks.
-const EditorPage = lazyChunk(() => import('./pages/EditorPage.jsx'))
+// flashing blank between chunks. The editor's is in utils/openEditor.js.
 const ExplorePage = lazyChunk(() => import('./pages/ExplorePage.jsx'))
 const PreviewPage = lazyChunk(() => import('./pages/PreviewPage.jsx'))
 const CodeProjectPage = lazyChunk(() => import('./pages/CodeProjectPage.jsx'))
@@ -42,6 +43,7 @@ const ReviewPage = lazyChunk(() => import('./pages/ReviewPage.jsx'))
 function VisitTracker() {
   const location = useLocation()
   rememberVisit(location.pathname)
+  forgetSite(location.pathname)
   return null
 }
 
@@ -55,18 +57,30 @@ function SurfaceMarker() {
 
 function FullScreenLoading() {
   const { t } = useLanguage()
-  return (
-    <div className="flex min-h-screen items-center justify-center text-sm text-gray-400">
-      {t('Loading…')}
-    </div>
-  )
+  return <ScreenWait>{t('Loading…')}</ScreenWait>
+}
+
+// Each screen loads on demand. Opened at the editor's address, the app has its
+// code on the way already (`opening`, see utils/openEditor.js), and that wait is
+// not a Suspense fallback: React keeps one on the screen for at least 300 ms.
+function Screens({ opening, children }) {
+  const { pathname } = useLocation()
+  const [waiting, setWaiting] = useState(() => !!opening && !EditorPage.isLoaded())
+  useEffect(() => {
+    if (!waiting) return undefined
+    let here = true
+    opening.then(() => { if (here) setWaiting(false) })
+    return () => { here = false }
+  }, [opening, waiting])
+  if (waiting && siteIdOf(pathname)) return <FullScreenLoading />
+  return <Suspense fallback={<FullScreenLoading />}>{children}</Suspense>
 }
 
 function ThemedPage({ children }) {
   return <div className="app-theme-surface contents">{children}</div>
 }
 
-export default function App() {
+export default function App({ opening = null }) {
   return (
     <UiThemeProvider>
       <LanguageProvider>
@@ -76,7 +90,7 @@ export default function App() {
           <VisitTracker />
           <SurfaceMarker />
           <AppErrorBoundary>
-            <Suspense fallback={<FullScreenLoading />}>
+            <Screens opening={opening}>
               <Routes>
           <Route path="/login" element={<ThemedPage><LoginPage /></ThemedPage>} />
           <Route path="/register" element={<ThemedPage><RegisterPage /></ThemedPage>} />
@@ -165,7 +179,7 @@ export default function App() {
               ends up home — NotFoundPage just says what happened first. */}
           <Route path="*" element={<ThemedPage><NotFoundPage /></ThemedPage>} />
               </Routes>
-            </Suspense>
+            </Screens>
           </AppErrorBoundary>
         </BrowserRouter>
       </LanguageProvider>

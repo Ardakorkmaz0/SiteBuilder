@@ -2,7 +2,10 @@
 // from translations.js lets English sessions avoid downloading the 220 KB
 // Turkish copy table until Turkish is actually active, while content libraries
 // can still register their own bilingual labels via extendTranslations().
-export const TURKISH_TRANSLATIONS = {}
+//
+// One word of it is here from the start: what the app says while the rest of
+// the dictionary is on its way.
+export const TURKISH_TRANSLATIONS = { 'Loading…': 'Yükleniyor…' }
 
 let baseLoaded = false
 let basePromise = null

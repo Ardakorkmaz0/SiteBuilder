@@ -1,10 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { UiThemeContext } from './uiThemeContext.js'
-import { readUiThemePreference, SYSTEM_DARK_QUERY, UI_THEME_STORAGE_KEY } from './uiTheme.js'
-
-function systemTheme() {
-  return globalThis.matchMedia?.(SYSTEM_DARK_QUERY).matches ? 'dark' : 'light'
-}
+import { markUiTheme, readUiThemePreference, SYSTEM_DARK_QUERY, systemTheme, UI_THEME_STORAGE_KEY } from './uiTheme.js'
 
 export default function UiThemeProvider({ children }) {
   const [preference, setPreference] = useState(readUiThemePreference)
@@ -20,8 +16,7 @@ export default function UiThemeProvider({ children }) {
   }, [])
 
   useEffect(() => {
-    document.documentElement.dataset.uiTheme = theme
-    document.documentElement.style.colorScheme = theme
+    markUiTheme(theme)
     try { localStorage.setItem(UI_THEME_STORAGE_KEY, preference) } catch { /* storage unavailable */ }
   }, [preference, theme])
 

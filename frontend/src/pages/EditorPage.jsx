@@ -120,8 +120,10 @@ import {
   shouldRunEditorAutoSave,
 } from '../utils/editorLeave.js'
 import { projectSnapshot } from '../utils/projectSnapshot.js'
+import { HtmlWorkspace, readyToDraw, takeSite } from '../utils/openEditor.js'
 import { readEditorRecovery, writeEditorRecovery } from '../utils/editorRecovery.js'
 import { aiWizardOffered, markAiWizardOffered } from '../utils/aiWizardOffer.js'
+import ScreenWait from '../components/ScreenWait.jsx'
 import RecoveryDialog from '../components/editor/RecoveryDialog.jsx'
 import SiteConflictDialog from '../components/editor/SiteConflictDialog.jsx'
 import UnsavedLeaveDialog from '../components/editor/UnsavedLeaveDialog.jsx'
@@ -150,7 +152,6 @@ import MobileEditorPreview from '../components/editor/MobileEditorPreview.jsx'
 // sessions never open them. Lazy-loading them keeps the initial editor chunk
 // smaller — code streams in only after the user opens that surface.
 const CodePanel = lazyChunk(() => import('../components/editor/CodePanel.jsx'))
-const HtmlWorkspace = lazyChunk(() => import('../components/editor/HtmlWorkspace.jsx'))
 const TemplatePicker = lazyChunk(() => import('../components/editor/TemplatePicker.jsx'))
 const HistoryPanel = lazyChunk(() => import('../components/editor/HistoryPanel.jsx'))
 const NotesPanel = lazyChunk(() => import('../components/editor/NotesPanel.jsx'))
@@ -1058,7 +1059,10 @@ function SiteEditor() {
       setLoadFailed(false)
       setLoading(true)
     }, 0)
-    getSite(id)
+    // Asked for already when the app was opened here (utils/openEditor.js).
+    const asked = takeSite(id) || getSite(id)
+    asked
+      .then((data) => readyToDraw(data, savedPageOnMount).then(() => data))
       .then((data) => {
         if (!active) return
         loadedSiteRef.current = true
@@ -2782,11 +2786,7 @@ function SiteEditor() {
   )
 
   if (loading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center text-gray-400">
-        {t('Loading editor...')}
-      </div>
-    )
+    return <ScreenWait>{t('Loading editor...')}</ScreenWait>
   }
 
   if (loadFailed) {

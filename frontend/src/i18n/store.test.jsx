@@ -51,4 +51,17 @@ describe('lazy Turkish translation store', () => {
     expect(screen.getByTestId('card')).toHaveTextContent('Kart görünümü')
     expect(screen.getByTestId('custom')).toHaveTextContent('Özel etiket')
   })
+
+  it('has the word for loading before the dictionary, and the dictionary says the same', async () => {
+    vi.resetModules()
+    const store = await import('./store.js')
+    const { translate } = await import('./language.js')
+    expect(store.hasBaseTurkishTranslations()).toBe(false)
+    expect(translate('tr', 'Loading…')).toBe('Yükleniyor…')
+    expect(translate('tr', 'Card view')).toBe('Card view')
+
+    await store.loadTurkishTranslations()
+    expect(translate('tr', 'Loading…')).toBe('Yükleniyor…')
+    expect(translate('tr', 'Card view')).toBe('Kart görünümü')
+  })
 })

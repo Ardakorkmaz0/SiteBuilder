@@ -59,6 +59,15 @@
   --step-offset: -18px;
 }
 
+/* The words of a screen that is loading (components/ScreenWait.jsx says when). */
+.screen-wait {
+  animation: screen-wait-arrive 120ms ease-out both;
+}
+
+@keyframes screen-wait-arrive {
+  from { opacity: 0; }
+}
+
 @keyframes studio-menu-arrive {
   from { opacity: 0; transform: translateY(-4px) scale(.97); }
   to { opacity: 1; transform: none; }
