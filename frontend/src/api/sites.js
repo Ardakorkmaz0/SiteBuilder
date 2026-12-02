@@ -15,8 +15,10 @@ export const createSite = (title, payload = {}) =>
     return r.data
   })
 
+// The home page's document comes once, in the schema; `html` only where it is
+// not the same (a site from before pages had documents of their own).
 export const getSite = (id) =>
-  client.get(`/sites/${id}/`).then((r) => {
+  client.get(`/sites/${id}/`, { params: { home_html: 'once' } }).then((r) => {
     rememberSyncedSite(r.data)
     return r.data
   })

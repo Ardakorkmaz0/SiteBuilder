@@ -633,6 +633,15 @@ class SiteChanged(APIException):
     default_detail = 'This site was saved somewhere else after it was opened here.'
 
 
+def _home_document(schema):
+    pages = schema.get('pages') if isinstance(schema, dict) else None
+    if isinstance(pages, list) and pages and isinstance(pages[0], dict):
+        html = pages[0].get('html')
+        if isinstance(html, str):
+            return html
+    return None
+
+
 class SiteSerializer(serializers.ModelSerializer):
     # The rendered documents to serve at /site/<slug>/… . Write-only: the
     # editor sends them with a publish, and nothing reads them back through
@@ -689,6 +698,15 @@ class SiteSerializer(serializers.ModelSerializer):
         ):
             data.pop('schema', None)
             data.pop('html', None)
+        elif (
+            request is not None and request.method == 'GET'
+            and request.query_params.get('home_html') == 'once'
+            and data['html'] == _home_document(instance.schema)
+        ):
+            # The home page's document is in the schema already. Left out only
+            # for a client that asks: an app opened before this was deployed
+            # reads it from here (the pictures of the sites on its dashboard).
+            data.pop('html')
         return data
 
     def get_live_differs(self, obj):
@@ -773,6 +791,8 @@ class SiteSerializer(serializers.ModelSerializer):
                     'schema_patch': 'Send either schema or schema_patch, not both.',
                 })
             validated_data['schema'] = apply_schema_patch(instance.schema, schema_patch)
+        if 'schema' in validated_data and 'html' not in validated_data:
+            validated_data['html'] = _home_document(validated_data['schema']) or ''
         # Only what the editor's save writes moves the revision on: a settings
         # PATCH (SEO, from the control centre) sends none of it, and must not
         # make every other open tab look out of date.
@@ -827,6 +847,8 @@ class SiteSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({'published': exc.detail}) from exc
         pages = validated_data.pop('published_pages', None)
         validated_data.pop('live_from_version', None)
+        if 'schema' in validated_data and 'html' not in validated_data:
+            validated_data['html'] = _home_document(validated_data['schema']) or ''
         site = super().create(validated_data)
         if site.published:
             self._stamp_published(site)

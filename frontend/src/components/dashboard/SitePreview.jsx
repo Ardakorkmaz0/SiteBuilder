@@ -14,10 +14,10 @@ const LOGICAL_W = 1200
 const cache = new Map() // site.id -> html doc string
 
 function buildDoc(site) {
-  const raw = site.html && site.html.trim()
-    ? site.html
-    : schemaToResponsiveHtml(site.schema, site.title)
-  return withoutExecutableScripts(raw)
+  // Where the home page is an HTML document it comes with the page; an old or a
+  // public site has it on the site.
+  const html = [site.html, site.schema?.pages?.[0]?.html].find((text) => text?.trim())
+  return withoutExecutableScripts(html || schemaToResponsiveHtml(site.schema, site.title))
 }
 
 // The owner's sharing image, when they chose one: the card shows what a shared

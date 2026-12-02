@@ -186,3 +186,40 @@ describe('sites API delta saves and draft preview', () => {
     expect(urls).toEqual(['/public/sites/demo/', '/public/sites/demo/?draft=1'])
   })
 })
+
+describe('home HTML transfer', () => {
+  it('asks for a site with its home document in one place', async () => {
+    let asked
+    client.defaults.adapter = async (config) => {
+      asked = { method: config.method, url: config.url, params: config.params }
+      return { data: { id: 9, revision: 1, schema: { pages: [] } }, status: 200, headers: {}, config }
+    }
+    await getSite(9)
+    expect(asked).toEqual({ method: 'get', url: '/sites/9/', params: { home_html: 'once' } })
+  })
+
+  it.each([
+    ['patch', 'x'.repeat(274000)],
+    ['put', '<p>Small edit</p>'],
+  ])('sends the edited home document only in the schema on %s', async (method, html) => {
+    const id = method === 'patch' ? 120 : 121
+    const base = { pages: [{ id: 'home', mode: 'html', html: '<p>Before</p>', components: [] }] }
+    const schema = { pages: [{ ...base.pages[0], html }] }
+    const writes = []
+    client.defaults.adapter = async (config) => {
+      if (config.method === 'get') {
+        return { data: { id, revision: 1, schema: base }, status: 200, headers: {}, config }
+      }
+      writes.push({ method: config.method, data: config.data })
+      return { data: { id, revision: 2 }, status: 200, headers: {}, config }
+    }
+    await getSite(id)
+    await updateSite(id, { title: 'Test', schema, html, base_revision: 1 })
+    expect(writes).toHaveLength(1)
+    expect(writes[0].method).toBe(method)
+    const body = JSON.parse(writes[0].data)
+    expect(body).not.toHaveProperty('html')
+    expect(method === 'patch' ? body.schema_patch.pages[0].html : body.schema.pages[0].html).toBe(html)
+    expect(new TextEncoder().encode(writes[0].data).length).toBeLessThanOrEqual(290000)
+  })
+})

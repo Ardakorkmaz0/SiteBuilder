@@ -205,7 +205,6 @@ export function rememberSyncedSite(siteData) {
   syncedSites.set(String(siteData.id), {
     revision: siteData.revision,
     snapshot,
-    html: typeof siteData.html === 'string' ? siteData.html : '',
   })
 }
 
@@ -228,11 +227,12 @@ export function prepareSiteSave(siteId, payload) {
   const key = String(siteId)
   const entry = syncedSites.get(key)
   const nextSnapshot = payload?.schema ? indexSchema(payload.schema) : null
-  const nextHtml = typeof payload?.html === 'string' ? payload.html : (entry?.html ?? '')
+  const body = { ...payload }
+  delete body.html
 
   const commit = (newRevision) => {
     if (Number.isInteger(newRevision) && nextSnapshot) {
-      syncedSites.set(key, { revision: newRevision, snapshot: nextSnapshot, html: nextHtml })
+      syncedSites.set(key, { revision: newRevision, snapshot: nextSnapshot })
     }
   }
 
@@ -245,16 +245,10 @@ export function prepareSiteSave(siteId, payload) {
     Array.isArray(payload?.schema?.pages) &&
     payload.schema.pages.length > 0
   ) {
-    const patch = buildSchemaPatch(entry.snapshot, payload.schema)
-    const body = {}
-    for (const field of Object.keys(payload)) {
-      if (field === 'schema') continue
-      if (field === 'html' && typeof payload.html === 'string' && payload.html === entry.html) continue
-      body[field] = payload[field]
-    }
-    body.schema_patch = patch
+    body.schema_patch = buildSchemaPatch(entry.snapshot, payload.schema)
+    delete body.schema
     return { method: 'patch', body, commit }
   }
 
-  return { method: 'put', body: payload, commit }
+  return { method: 'put', body, commit }
 }

@@ -52,6 +52,23 @@ describe('SitePreview', () => {
     expect(screen.getByText('Loading preview…')).toBeInTheDocument()
   })
 
+  it('draws a site whose home page is an HTML document from the page itself', async () => {
+    // The server sends that document once, with the page (getSite).
+    getSite.mockResolvedValueOnce({
+      id: 71, title: 'Olive', schema: { pages: [{ id: 'home', mode: 'html', html: '<h1>Olive oil</h1><script>run()</script>', components: [] }] },
+    })
+    renderPreview({ id: 71 })
+    const picture = (await screen.findByTitle('preview-71')).getAttribute('srcdoc')
+    expect(picture).toContain('<h1>Olive oil</h1>')
+    expect(picture).not.toContain('run()')
+  })
+
+  it('draws an old site from the document kept on the site', async () => {
+    getSite.mockResolvedValueOnce({ id: 72, title: 'Old', html: '<h1>Kept on the site</h1>', schema: { pages: [{ id: 'home', components: [] }] } })
+    renderPreview({ id: 72 })
+    expect((await screen.findByTitle('preview-72')).getAttribute('srcdoc')).toContain('<h1>Kept on the site</h1>')
+  })
+
   it('shows a logo whole instead of blowing up its middle', () => {
     const { container } = renderPreview({ share_image: 'https://cdn.example/logo.png' })
     const img = container.querySelector('img')
