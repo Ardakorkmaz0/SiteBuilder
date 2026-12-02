@@ -796,8 +796,10 @@ class SiteSerializer(serializers.ModelSerializer):
         # Only what the editor's save writes moves the revision on: a settings
         # PATCH (SEO, from the control centre) sends none of it, and must not
         # make every other open tab look out of date.
+        update_fields = {'updated_at'}
         if self._CONTENT_FIELDS & validated_data.keys():
             instance.revision += 1
+            update_fields.add('revision')
         try:
             self._validate_publish_state(validated_data.get('published', instance.published), owner, instance)
         except serializers.ValidationError as exc:
@@ -814,7 +816,14 @@ class SiteSerializer(serializers.ModelSerializer):
         # Read before the update: afterwards `instance` already carries the new
         # value, and the stamp has to mark the crossing, not the state.
         was_published = instance.published
-        site = super().update(instance, validated_data)
+        # These are model columns, including the JSON fields. The publication
+        # operation arguments were removed above and are processed below.
+        for field, value in validated_data.items():
+            if getattr(instance, field) != value:
+                setattr(instance, field, value)
+                update_fields.add(field)
+        instance.save(update_fields=update_fields)
+        site = instance
         if site.published and not was_published:
             self._stamp_published(site)
         # Unpublishing takes the documents down with the switch: nothing should

@@ -166,8 +166,9 @@ class Site(models.Model):
     # other than the owner).
     view_count = models.PositiveIntegerField(default=0)
     # Denormalised "hot" rank for the Explore feed — recomputed on the events
-    # that change it (save / view / favorite) so the feed read is a single
-    # indexed, paginated ORDER BY (scales). See recompute_hot_score().
+    # that change it (created / view / favorite; editing a site does not) so the
+    # feed read is a single indexed, paginated ORDER BY (scales). See
+    # recompute_hot_score().
     hot_score = models.FloatField(default=0.0, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -217,9 +218,16 @@ class Site(models.Model):
         return self.hot_score
 
     def save(self, *args, **kwargs):
+        update_fields = kwargs.get('update_fields')
+        if update_fields is not None:
+            update_fields = set(update_fields)
+            kwargs['update_fields'] = update_fields
         if not self.slug:
             self.slug = self._generate_unique_slug()
-        self.recompute_hot_score()
+            if update_fields:
+                update_fields.add('slug')
+        if update_fields is None or 'hot_score' in update_fields:
+            self.recompute_hot_score()
         super().save(*args, **kwargs)
 
     def _generate_unique_slug(self):
