@@ -6,6 +6,19 @@
     <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <title>Sitebuilder: build and publish websites</title>
+    <script>
+      // The theme, before the first paint: the app's own script runs after it, and
+      // a dark app opened on a light page. The same as src/ui/uiTheme.js and
+      // src/ui/surface.js say (src/ui/firstPaint.test.js holds them together).
+      (function () {
+        var saved = null
+        try { saved = localStorage.getItem('pwb_ui_theme') } catch (e) { /* no storage: dark, as ever */ }
+        var light = saved === 'light' || (saved === 'system' && !matchMedia('(prefers-color-scheme: dark)').matches)
+        var page = document.documentElement
+        page.dataset.uiTheme = page.style.colorScheme = light ? 'light' : 'dark'
+        page.dataset.surface = /^\/(editor|code)(\/|$)/.test(location.pathname) ? 'editor' : 'app'
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>
