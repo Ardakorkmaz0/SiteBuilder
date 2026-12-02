@@ -663,6 +663,8 @@ function SiteEditor() {
   }, [liveNote])
   const [workspaceSession, setWorkspaceSession] = useState(0)
   const htmlRevisionRef = useRef(0)
+  // What the last save that went through wrote: see nothingSinceLastSave.
+  const lastWrittenRef = useRef(null)
 
   function markMetaDirty() {
     metaRevisionRef.current += 1
@@ -1005,7 +1007,7 @@ function SiteEditor() {
   saveLifecycleRef.current = {
     save, performSave, liveHtmlMap, dirty, htmlDirty, metaDirty, workspaceDirty, published,
     flushWorkspaceDrafts, historyDraftSnapshot, applyHistoryRestore, captureDetachedDraft,
-    shouldSkipQueuedAutoSave: () => !leftEditorRef.current && !hasUnsavedEditorChanges(saveLifecycleRef.current),
+    shouldSkipQueuedAutoSave: () => !leftEditorRef.current && (!hasUnsavedEditorChanges(saveLifecycleRef.current) || nothingSinceLastSave()),
     loading: loading || loadFailed || !!sessionRecovery.draft || conflict.open, autoSaveEnabled, previewing,
   }
   useEditorAutoSave({
@@ -1859,6 +1861,19 @@ function SiteEditor() {
     return map
   }
 
+  // Whether the last save wrote everything there is. Asked when an automatic save
+  // that waited behind it gets its turn: what that save changed is not drawn yet
+  // then, and the flags of the last drawing still say there is something to save.
+  function nothingSinceLastSave() {
+    const written = lastWrittenRef.current
+    if (!written) return false
+    const live = workspaceRef.current?.getHtml?.()
+    return useEditorStore.getState().schema === written.schema &&
+      htmlRevisionRef.current === written.htmlRevision && metaRevisionRef.current === written.metaRevision &&
+      (live == null || live === (latestHtmlMapRef.current[currentPageId] || '')) &&
+      !Object.keys(pendingComponentCode()).length
+  }
+
   function pendingComponentCode() {
     return pendingComponentSourceDrafts(
       componentSourceDraftsRef.current, useEditorStore.getState().schema, latestHtmlMapRef.current,
@@ -1973,6 +1988,7 @@ function SiteEditor() {
         throw e
       }
       if (Number.isInteger(data.revision)) conflict.baseRevisionRef.current = data.revision
+      lastWrittenRef.current = { schema: schemaBase, htmlRevision: htmlRevisionAtSave, metaRevision: metaRevisionAtSave }
       conflict.resolve()
       setAutoSaveRefused(false)
       // Taken offline: the server dropped every step that could be taken back.
