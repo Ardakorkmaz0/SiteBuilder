@@ -1,6 +1,6 @@
-// Looks that only a real browser can read off a page, carried onto the canvas:
-// what a button did to <html> while the page was read, a key cap in a
-// sentence, a kept form's own style, and boxes drawn with ::before.
+// What only a real browser can read off a page, carried onto the canvas: what a
+// button did to <html> while the page was read, a key cap in a sentence, a kept
+// form's own style, boxes drawn with ::before, and which buttons close what.
 import { test, expect } from '@playwright/test'
 import { convertFidelityPage } from './convertFidelityPage.js'
 
@@ -82,4 +82,71 @@ test('a box drawn with ::before stands where the page drew it, at its size', asy
   ])
   // The words are still a heading and a text of their own.
   expect(read.blocks.filter((c) => c.props.text).map((c) => [c.type, c.props.text])).toEqual([['text', 'Atlases'], ['heading', 'Shelves'], ['text', 'Nothing beside it']])
+})
+
+// Four panels. Cards only opens its own; each of the others closes the rest.
+const DESK = `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>body { margin: 0; font: 16px/24px Arial, sans-serif; } section { padding: 20px; } [hidden] { display: none; }</style></head><body>
+  <section>
+    <button type="button" data-opens="hours">Hours</button><button type="button" data-opens="cards">Cards</button><button type="button" data-opens="fines">Fines</button><button type="button" data-opens="rooms">Rooms</button>
+    <p id="hours">Nine to seven</p><p id="cards" hidden>A card is free</p><p id="fines" hidden>Nothing to pay</p><p id="rooms" hidden>Two quiet rooms</p>
+  </section>
+  <script>
+    document.querySelectorAll('[data-opens]').forEach((button) => button.addEventListener('click', () => {
+      const own = button.dataset.opens
+      if (own !== 'cards') document.querySelectorAll('p').forEach((panel) => { panel.hidden = panel.id !== own })
+      document.getElementById(own).hidden = false
+    }))
+  </scr` + `ipt></body></html>`
+const PANELS = { Hours: 'Nine to seven', Cards: 'A card is free', Fines: 'Nothing to pay', Rooms: 'Two quiet rooms' }
+
+async function shownAfter(page, html, presses) {
+  // A window of its own each time: the published page's script starts once in one.
+  await page.goto('about:blank')
+  await page.setContent(html)
+  for (const name of presses) await page.getByText(name, { exact: true }).click()
+  const shown = []
+  for (const [name, words] of Object.entries(PANELS)) if (await page.getByText(words, { exact: true }).isVisible()) shown.push(name)
+  return shown
+}
+
+test('a button that only opens its part leaves the others open, and the rest of the tabs close it', async ({ page, browser }) => {
+  const converted = await convertFidelityPage(page, DESK)
+  const names = Object.keys(PANELS)
+  const pairs = names.flatMap((a) => names.filter((b) => b !== a).map((b) => [a, b]))
+  const ways = [...pairs, ...pairs.filter((pair) => !pair.includes('Cards')).map(([a, b]) => [a, 'Cards', b])]
+  expect(ways).toHaveLength(18)
+
+  const visitor = await browser.newPage()
+  try {
+    expect(await shownAfter(visitor, converted.html, [])).toEqual(['Hours'])
+    expect(await shownAfter(visitor, converted.html, ['Fines', 'Cards'])).toEqual(['Cards', 'Fines'])
+    expect(await shownAfter(visitor, converted.html, ['Cards', 'Rooms'])).toEqual(['Rooms'])
+    // And every way through them ends as it does on the page itself.
+    const differs = []
+    for (const way of ways) {
+      const [on, before] = [await shownAfter(visitor, converted.html, way), await shownAfter(visitor, DESK, way)]
+      if (on.join() !== before.join()) differs.push(`${way.join(' → ')}: ${on.join(' + ')}, on the page ${before.join(' + ')}`)
+    }
+    expect(differs).toEqual([])
+  } finally {
+    await visitor.close()
+  }
+})
+
+test('a button that changes one line of many is not another version of the page', async ({ page }) => {
+  const days = (when) => Array.from({ length: 10 }, (_, row) => `${when} row ${row + 1}`)
+  const read = await convert(page, 'section { padding: 20px; }', `<section><button type="button">Weekdays</button><button type="button">Weekend</button><button type="button">Badge</button>
+    ${days('Weekday').map((line) => `<p>${line}</p>`).join('')}</section>
+    <script>
+      const say = (lines) => document.querySelectorAll('p').forEach((p, row) => { p.textContent = lines[row] })
+      const weekday = ${JSON.stringify(days('Weekday'))}
+      const [first, second, badge] = document.querySelectorAll('button')
+      first.onclick = () => say(weekday)
+      second.onclick = () => say(${JSON.stringify(days('Weekend'))})
+      badge.onclick = () => say(['New this week', ...weekday.slice(1)])
+    </script>`)
+
+  expect(read.page.parts).toEqual([{ key: 'p0', label: 'Weekdays' }, { key: 'p1', label: 'Weekend' }])
+  expect(read.blocks.filter((c) => c.props.text === 'Weekend row 10')).toHaveLength(1)
+  expect(read.blocks.filter((c) => c.props.text === 'New this week')).toHaveLength(0)
 })

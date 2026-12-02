@@ -1002,11 +1002,10 @@ function readPage(token, frameWindow) {
   // The lines a reader sees, as one text.
   const linesNow = () => (doc.body.innerText || '').split('\n').map((line) => line.trim()).filter((line) => line.length > 1)
   const wordsNow = () => linesNow().join('\n')
-  // How much of the page reads otherwise than `home` did, from 0 to 1.
-  const changedFrom = (home) => {
+  // Whether the page reads otherwise than `home` did, from top to bottom.
+  const readsOtherwise = (home, now = linesNow()) => {
     const had = new Set(home)
-    const now = linesNow()
-    return now.length < 6 ? 0 : now.filter((line) => !had.has(line)).length / now.length
+    return now.length >= 6 && now.filter((line) => !had.has(line)).length / now.length >= 0.6
   }
 
   // A page in two languages: a button changes its words from top to bottom,
@@ -1041,7 +1040,10 @@ function readPage(token, frameWindow) {
       for (const button of group) twice.set(button, await press(button))
       const steady = group.filter((button) => once.get(button) === twice.get(button))
       const back = steady.find((button) => once.get(button) === home)
-      const ways = steady.filter((button, index) => once.get(button) !== home && steady.findIndex((other) => once.get(other) === once.get(button)) === index)
+      // Not a button that changes a line or two (a badge): the page again for that
+      // would be every block of it once more.
+      const ways = steady.filter((button, index) => readsOtherwise(home.split('\n'), once.get(button).split('\n'))
+        && steady.findIndex((other) => once.get(other) === once.get(button)) === index)
       if (back && ways.length) {
         if (await press(back) !== home) return
         marks(back, 0)
@@ -1417,7 +1419,7 @@ function readPage(token, frameWindow) {
       if (!atTop && records.filter((record) => record.type === 'characterData' || (record.type === 'childList' && !drawsElements(record))).length < 6) return
       const now = linesNow()
       backTo(mark)
-      if (changedFrom(now) >= 0.6) wordSwitches.add(button)
+      if (readsOtherwise(now)) wordSwitches.add(button)
     }
     const learn = async (button) => {
       presses += 1
@@ -1467,32 +1469,67 @@ function readPage(token, frameWindow) {
     // Buttons that take each other's place: tabs, questions of which one is
     // open at a time. Each was learnt from the page as it opened, where only
     // the first panel stood open to be closed. Pressed one after another, each
-    // closes what the one before it opened, and that makes them rivals:
-    // whichever is pressed, what all the others open is closed.
+    // closes what the one before it opened. Whether that goes both ways is
+    // looked at too: a button may open its part and leave the others be. Where it
+    // does, the two are rivals, and whichever of a group of rivals is pressed,
+    // what all the others open is closed.
     const learnRivals = async () => {
-      const groups = new Map()
-      const groupOf = (button) => groups.get(button) || [button]
-      const opened = []
-      for (const [button, actions] of plan) {
-        const mine = brings.get(button) || []
-        if (out()) break
-        if (!mine.length || !actions.some((action) => action.do === 'show' || action.do === 'toggle') || !pressable(button)) continue
+      const opens = (button) => brings.get(button) || []
+      const isOpen = (button) => opens(button).some(ownShown)
+      const pressed = async (button) => {
         presses += 1
-        const { hidden } = await press(button, true)
-        for (const other of opened) {
-          const theirs = brings.get(other)
-          // Two buttons that show the same thing are two ways to it, not
-          // rivals; and closing a part of what another opened is not closing it.
-          if (theirs.some((el) => mine.includes(el)) || !theirs.some((el) => hidden.includes(el)) || theirs.some(ownShown)) continue
-          const both = [...new Set([...groupOf(other), ...groupOf(button)])]
-          both.forEach((member) => groups.set(member, both))
-        }
+        return (await press(button, true)).hidden
+      }
+      const closes = new Map()
+      const closing = (button) => closes.get(button) || new Set()
+      // Two buttons that show the same thing are two ways to it, not rivals;
+      // and closing a part of what another opened is not closing it.
+      const note = (button, other, hidden) => {
+        const theirs = opens(other)
+        if (theirs.some((el) => opens(button).includes(el)) || !theirs.some((el) => hidden.includes(el)) || isOpen(other)) return false
+        closes.set(button, new Set([...closing(button), other]))
+        return true
+      }
+      const opened = []
+      const pairs = []
+      for (const [button, actions] of plan) {
+        if (out()) break
+        if (!opens(button).length || !actions.some((action) => action.do === 'show' || action.do === 'toggle') || !pressable(button)) continue
+        const hidden = await pressed(button)
+        for (const other of opened) if (note(button, other, hidden)) pairs.unshift([button, other])
         opened.push(button)
       }
-      for (const [button, members] of groups) {
-        const mine = brings.get(button)
-        const others = [...new Set(members.filter((member) => member !== button).flatMap((member) => brings.get(member)))].filter((el) => !mine.includes(el))
-        const actions = plan.get(button)
+      // The other way round, the last pair first: what it opened is open still.
+      for (const [button, other] of pairs) {
+        if (out()) break
+        if (closing(other).has(button) || !pressable(other)) continue
+        if (!isOpen(button) && pressable(button)) await pressed(button)
+        if (isOpen(button) && !isOpen(other)) note(other, button, await pressed(other))
+      }
+      const groups = new Map()
+      const groupOf = (button) => groups.get(button) || [button]
+      for (const [button, other] of pairs) {
+        if (!closing(other).has(button)) continue
+        const both = [...new Set([...groupOf(other), ...groupOf(button)])]
+        both.forEach((member) => groups.set(member, both))
+      }
+      // What one of a group closes and is not closed by was closed already when
+      // the others of the group were pressed: opened again for each of them.
+      for (const [button, other] of pairs) {
+        if (groupOf(button).includes(other)) continue
+        for (const member of groupOf(button)) {
+          if (out()) break
+          if (closing(member).has(other) || ![button, other, member].every(pressable)) continue
+          if (isOpen(member)) await pressed(button)
+          if (!isOpen(other)) await pressed(other)
+          if (isOpen(other) && !isOpen(member)) note(member, other, await pressed(member))
+        }
+      }
+      for (const [button, actions] of plan) {
+        const rivals = new Set([...groupOf(button), ...closing(button)])
+        rivals.delete(button)
+        if (!rivals.size) continue
+        const others = [...new Set([...rivals].flatMap(opens))].filter((el) => !opens(button).includes(el))
         const hide = actions.find((action) => action.do === 'hide')
         if (hide) hide.units = [...new Set([...hide.units, ...others])]
         else actions.push({ do: 'hide', units: others })
