@@ -57,19 +57,52 @@ def _site_has_theme_switch(schema, html):
     )
 
 
-def page_fingerprint(schema, html, page):
+def _fingerprint_inputs(schema, html):
+    pages = _pages(schema)
+    return pages[0] if pages else None, _site_level(schema), _site_has_theme_switch(schema, html)
+
+
+def page_fingerprint(schema, html, page, *, inputs=None):
     """Changes when what this page would render as changes: the page itself,
     what the whole site shares (a canvas page is rendered with the theme), the
     home page's mirrored document, and whether any page has a theme switch,
     which gives every page both palettes. A site with no switch keeps the
-    fingerprints its pages went live with."""
-    pages = _pages(schema)
-    is_home = bool(pages) and pages[0].get('id') == page.get('id')
-    parts = [_site_level(schema), page, html if is_home else '']
-    if _site_has_theme_switch(schema, html):
+    fingerprints its pages went live with.
+
+    These are stored with the live pages, so what goes into one must not change:
+    every live page would be told apart from its own draft. `inputs` is what the
+    pages of one site share, worked out once for all of them."""
+    home, site_level, has_theme_switch = inputs if inputs is not None else _fingerprint_inputs(schema, html)
+    is_home = home is not None and home.get('id') == page.get('id')
+    parts = [site_level, page, html if is_home else '']
+    if has_theme_switch:
         parts.append(True)
     payload = json.dumps(parts, sort_keys=True, default=str)
     return hashlib.sha256(payload.encode('utf-8', 'surrogatepass')).hexdigest()
+
+
+class _Fingerprints:
+    def __init__(self, schema, html):
+        self.schema = schema
+        self.html = html
+        self.inputs = _fingerprint_inputs(schema, html)
+        self.by_page = {}
+
+    def for_page(self, page):
+        # The input schema holds these objects for the lifetime of the cache.
+        key = id(page)
+        if key not in self.by_page:
+            self.by_page[key] = page_fingerprint(self.schema, self.html, page, inputs=self.inputs)
+        return self.by_page[key]
+
+
+def _draft_fingerprints(site):
+    # The same model instance is passed from the publish action into the
+    # response serializer. Its draft may have been replaced by another action.
+    fingerprints = getattr(site, '_draft_fingerprints', None)
+    if fingerprints is None or fingerprints.schema is not site.schema or fingerprints.html != site.html:
+        fingerprints = site._draft_fingerprints = _Fingerprints(site.schema, site.html)
+    return fingerprints
 
 
 def _renders(page, is_home, html):
@@ -106,28 +139,24 @@ def _merged_pages(draft_pages, live_pages, replacing, replacement):
     return ordered + list(live_by_id.values())
 
 
-def statuses(site):
-    """{page id: 'live' | 'older'} for the draft's pages. A page that is not
-    live has no entry."""
-    if not site.published:
-        return {}
-    rows = dict(site.published_pages.exclude(page_id='').values_list('page_id', 'fingerprint'))
-    return {
-        page['id']: 'live' if rows[page['id']] == page_fingerprint(site.schema, site.html, page) else 'older'
-        for page in _pages(site.schema) if page.get('id') in rows
-    }
-
-
-def draft_is_ahead(site):
-    """Whether sending the draft live would change anything for visitors."""
-    row_ids = set(site.published_pages.values_list('page_id', flat=True))
-    # No rows that name their page: only the whole version can be compared.
-    if not row_ids or '' in row_ids:
-        return site.draft_differs_from_live()
-    current = statuses(site)
-    draft_ids = {page.get('id') for page in _pages(site.schema)}
+def publication_status(site):
+    """Return whether the draft is ahead and the status of each published page."""
+    rows = dict(site.published_pages.values_list('page_id', 'fingerprint'))
+    pages = _pages(site.schema)
+    current = {}
+    if site.published and any(rows):
+        fingerprints = _draft_fingerprints(site)
+        current = {
+            page['id']: 'live' if rows[page['id']] == fingerprints.for_page(page) else 'older'
+            for page in pages if page.get('id') and page['id'] in rows
+        }
+    # Older publications have unnamed rows and use a whole-version comparison.
+    if not rows or '' in rows:
+        return site.draft_differs_from_live(), current
+    draft_ids = {page.get('id') for page in pages}
     hidden = set(site.private_pages or [])
-    return any(current.get(page_id) != 'live' for page_id in draft_ids - hidden) or bool(row_ids - draft_ids)
+    differs = any(current.get(page_id) != 'live' for page_id in draft_ids - hidden) or bool(rows.keys() - draft_ids)
+    return differs, current
 
 
 def _row_data(row):
@@ -178,9 +207,11 @@ def send_site_live(site, pages, version, was_published):
     hidden = set(site.private_pages or [])
     kept = [row for row in pages if row['page_id'] not in hidden]
     by_id = {page.get('id'): page for page in _pages(schema)}
-    for row in kept:
-        page = by_id.get(row['page_id'])
-        row['fingerprint'] = page_fingerprint(schema, html, page) if page else ''
+    if kept:
+        fingerprints = _Fingerprints(schema, html) if version else _draft_fingerprints(site)
+        for row in kept:
+            page = by_id.get(row['page_id'])
+            row['fingerprint'] = fingerprints.for_page(page) if page else ''
     site.published_pages.all().delete()
     PublishedPage.objects.bulk_create([PublishedPage(site=site, **row) for row in kept])
     sent_ids = {row['page_id'] for row in kept}
@@ -240,7 +271,7 @@ def send_page_live(site, data, was_published):
     site.published_pages.filter(page_id=page_id).delete()
     row['path'] = _published_path(row['path'], set(others.values_list('path', flat=True)))
     row['page_id'] = page_id
-    row['fingerprint'] = page_fingerprint(site.schema, site.html, page)
+    row['fingerprint'] = _draft_fingerprints(site).for_page(page)
     row['position'] = next(index for index, item in enumerate(_pages(site.schema)) if item.get('id') == page_id)
     PublishedPage.objects.create(site=site, **row)
     _set_live_page(site, page_id, page)

@@ -30,7 +30,7 @@ from .models import (
 from .site_meta import share_image
 from .svg_images import check_svg, is_svg_upload
 from .live_pages import (
-    draft_is_ahead, forget_live_version, send_draft_live_without_pages, send_site_live, statuses,
+    forget_live_version, publication_status, send_draft_live_without_pages, send_site_live,
 )
 from .validators import (
     MAX_FILE_BYTES, apply_schema_patch, clean_published_pages, text_bytes, validate_and_clean_schema,
@@ -686,6 +686,7 @@ class SiteSerializer(serializers.ModelSerializer):
         )
 
     def to_representation(self, instance):
+        self._publication_status = publication_status(instance)
         data = super().to_representation(instance)
         request = self.context.get('request')
         if (
@@ -710,10 +711,10 @@ class SiteSerializer(serializers.ModelSerializer):
         return data
 
     def get_live_differs(self, obj):
-        return draft_is_ahead(obj)
+        return self._publication_status[0]
 
     def get_page_live(self, obj):
-        return statuses(obj)
+        return self._publication_status[1]
 
     # The snapshot of what this very request replaced, for Ctrl+Z.
     def get_live_undo(self, obj):
