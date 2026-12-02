@@ -800,6 +800,41 @@ describe('converted canvas fidelity regressions', () => {
     expect(depthOf(result.components)).toBeLessThanOrEqual(4)
   }, 20000) // About 1.5 s alone: 65 cards of 2,400 blocks. CI runs it beside the rest of the suite.
 
+  // What the server stores of a page (backend/builder/validators.py): sixty
+  // blocks in a box, and boxes four deep.
+  const stored = (list, depth = 0) => list.flatMap((c) => [c, ...(depth < 4 ? stored((c.children || []).slice(0, 60), depth + 1) : [])])
+  const wordsOf = (result) => stored(result.components).map((c) => c.props.text).filter(Boolean)
+  const rows = (from, count, x, top) => Array.from({ length: count }, (_, i) => text('p', [x, top + i * 24, 400, 20], `Row ${from + i}`))
+  const BOX = { backgroundColor: 'rgb(240, 240, 250)' }
+
+  it('keeps every row of a painted box that holds thousands', () => {
+    const result = convert(page([node('section', [0, 0, 1200, 89000], {
+      kids: [node('div', [20, 20, 1160, 88900], { kids: rows(0, 3700, 40, 40) }, BOX)],
+    })]))
+    expect(wordsOf(result)).toHaveLength(3700)
+    expect(wordsOf(result).at(-1)).toBe('Row 3699')
+    expect(stored(result.components).filter((c) => c.styles.backgroundColor === BOX.backgroundColor).map((c) => c.layout)).toEqual([{ x: 20, y: 20, w: 1160, h: 88900 }])
+    expect(result.report.tooLarge).toBe(0)
+  })
+
+  it('keeps every row of a section that holds thousands beside a box with groups of its own', () => {
+    const result = convert(page([node('section', [0, 0, 1200, 90000], {
+      kids: [...rows(0, 3650, 20, 20), node('div', [600, 20, 500, 1600], { kids: rows(5000, 61, 620, 40) }, BOX)],
+    })]))
+    expect(wordsOf(result)).toHaveLength(3711)
+    expect(new Set(wordsOf(result))).toEqual(new Set([...Array.from({ length: 3650 }, (_, i) => `Row ${i}`), ...Array.from({ length: 61 }, (_, i) => `Row ${5000 + i}`)]))
+    expect(result.report.tooLarge).toBe(0)
+  })
+
+  it('says how much would be left out of a box that has to stay one, a pinned menu', () => {
+    const inner = node('div', [300, 20, 200, 1600], { kids: rows(5000, 61, 300, 40) }, BOX)
+    const result = convert(page([node('aside', [0, 0, 560, 900], { kids: [inner, ...rows(0, 3650, 20, 20)] }, { ...BOX, position: 'fixed' })], { viewHeight: 900 }))
+    expect(result.components.map((c) => [c.type, c.props.scrollBehavior])).toEqual([['container', 'fixed']])
+    // 3,651 blocks in sixties are sixty-one groups: the last, with its 51 rows, is not kept.
+    expect(wordsOf(result)).toHaveLength(3650 + 61 - 51)
+    expect(result.report.tooLarge).toBe(52)
+  })
+
   it('normalizes valid mixed-case HTML ids to lowercase anchors and retargets matching links', () => {
     const result = convert(page([
       text('h2', [40, 40, 400, 40], 'About Us', { fontSize: '28px' }, { id: 'aboutUs' }),

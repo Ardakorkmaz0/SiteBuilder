@@ -630,6 +630,26 @@ function piecesOf(children, n, ctx) {
   return settled(made.get(n))
 }
 
+// How many blocks in `c` the server would drop when the page is saved: those
+// past the sixtieth of a box, and those nested deeper than it keeps.
+const blocksWith = (c) => 1 + (c.children || []).reduce((sum, kid) => sum + blocksWith(kid), 0)
+const droppedOf = (c, depth = 0) => (c.children || []).reduce((sum, kid, index) => sum
+  + (index >= MAX_CHILDREN || depth >= MAX_NESTING_DEPTH ? blocksWith(kid) : droppedOf(kid, depth + 1)), 0)
+
+// Blocks made for a try that may be given up: they count, and their names are
+// taken, once `keep` is called.
+function tryOut(ctx, changed = {}) {
+  const trial = { ...ctx, ...changed, report: { ...ctx.report }, anchors: new Set(ctx.anchors), renames: new Map(ctx.renames) }
+  return {
+    trial,
+    keep: () => {
+      Object.assign(ctx.report, trial.report)
+      trial.anchors.forEach((anchor) => ctx.anchors.add(anchor))
+      trial.renames.forEach((to, from) => ctx.renames.set(from, to))
+    },
+  }
+}
+
 // Blocks gathered into one plain container the eye cannot see. Made from an
 // element of the page it is that element's box, on the phone too.
 function groupBox(members, node, origin, ctx) {
@@ -787,7 +807,7 @@ function walkNode(n, out, origin, depth, ctx, href) {
   const kids = n.kids || []
   // A revealed group (for example, the cells of a table) moves as one box,
   // even when its wrapper paints nothing. Use the normal container budget.
-  const entranceBox = n.showEntrance && kids.length && depth < MAX_BOX_DEPTH && n.rect.w >= MIN_W && n.rect.h >= 16
+  const entranceBox = n.showEntrance && kids.length && depth < ctx.boxDepth && n.rect.w >= MIN_W && n.rect.h >= 16
   if ((!entranceBox && !isPainted(n.s)) || n.rect.w < 1 || n.rect.h < 1) {
     // An unpainted fixed/sticky root wrapper must stay a pinned box around
     // its children so viewport pinning is not lost.
@@ -815,15 +835,28 @@ function walkNode(n, out, origin, depth, ctx, href) {
   const styles = { backgroundColor: 'transparent', ...boxStyles(n.s), padding: '0px', ...(radiusOf(n.s) ? {} : { borderRadius: '0px' }) }
   const layout = place(n.rect, origin)
   const holds = kids.length > 0 || !!pictureOf(n.s.backgroundImage)
-  if (holds && depth < MAX_BOX_DEPTH && layout.h >= 16) {
+  if (holds && depth < ctx.boxDepth && layout.h >= 16) {
     const children = [...backdrop(n, ctx)]
     kids.forEach((kid) => walk(kid, children, innerOrigin(n), depth + 1, ctx, inside))
     children.push(...edgeLines(n, ctx))
     const innerMax = children.reduce((max, c) => Math.max(max, subtreeDepth(c)), 0)
     const reservedTop = depth === 0 ? 0 : 1
     const budget = Math.max(1, MAX_NESTING_DEPTH - 1 - depth - reservedTop - innerMax)
-    const box = block(ctx, 'container', {}, styles, layout, fitChildren(children, ctx, budget, n, innerOrigin(n)))
-    if (depth === 0 && isPinnedPos(n.s.position)) pin(box, n, ctx)
+    const pinned = depth === 0 && isPinnedPos(n.s.position)
+    const { trial, keep } = tryOut(ctx)
+    const held = fitChildren(children, trial, budget, n, innerOrigin(n))
+    if (held.length > MAX_CHILDREN && !pinned) {
+      // Thousands of blocks, more than a box can hold however they are grouped:
+      // the server would keep the first of them and drop the rest. The box is a
+      // shape under them, and what holds the box groups them, a level higher up.
+      const inner = innerOrigin(n)
+      out.push(...named([shape(ctx, boxStyles(n.s), n.rect, origin)], n, ctx))
+      out.push(...children.map((c) => ({ ...c, layout: { ...c.layout, x: c.layout.x + inner.x - origin.x, y: c.layout.y + inner.y - origin.y } })))
+      return
+    }
+    keep()
+    const box = block(ctx, 'container', {}, styles, layout, held)
+    if (pinned) pin(box, n, ctx)
     out.push(...named([box], n, ctx))
     return
   }
@@ -934,6 +967,19 @@ function navbarFrom(n, ctx) {
 }
 
 function section(n, ctx) {
+  const whole = tryOut(ctx)
+  const asDrawn = sectionOf(n, whole.trial)
+  // The deeper its boxes nest, the fewer levels are left to group what a section
+  // holds. Thousands of blocks need them all: its boxes are shapes then, with
+  // what they held over them.
+  const flat = droppedOf(asDrawn) ? tryOut(ctx, { boxDepth: 1 }) : null
+  const flattened = flat && sectionOf(n, flat.trial)
+  const better = flattened && droppedOf(flattened) < droppedOf(asDrawn)
+  ;(better ? flat : whole).keep()
+  return better ? flattened : asDrawn
+}
+
+function sectionOf(n, ctx) {
   const children = [...backdrop(n, ctx)]
   const inside = n.tag === 'a' && n.href !== undefined ? n.href : undefined
   ;(n.kids || []).forEach((kid) => walk(kid, children, innerOrigin(n), 1, ctx, inside))
@@ -995,13 +1041,16 @@ function retargetAll(components, renames) {
 function buildMeasured(measured, { makeId = randomId } = {}) {
   const page = measured?.root?.rect
   const width = Math.max(320, Math.min(4000, Math.round(page?.w || measured?.width || 1200)))
-  const ctx = { width, left: page?.x || 0, viewHeight: Math.max(1, Number(measured?.viewHeight) || 900), id: makeId, anchors: new Set(), renames: new Map(), report: { native: 0, html: 0, tooLarge: 0 }, at: null, parentOf: new WeakMap() }
+  const ctx = { width, left: page?.x || 0, viewHeight: Math.max(1, Number(measured?.viewHeight) || 900), id: makeId, anchors: new Set(), renames: new Map(), report: { native: 0, html: 0, tooLarge: 0 }, at: null, parentOf: new WeakMap(), boxDepth: MAX_BOX_DEPTH }
   const components = []
   if (measured?.root) entering(ctx, measured.root, () => bands(measured.root, components, ctx))
   // The phone layout, when the reader read the page at a phone's width.
   const phone = measured?.phone && measured.root?.m && !measured.root.m.hidden ? measured.phone : null
   if (phone) phoneLayouts(components, ctx, { x: measured.root.m.x || 0, y: 0 })
   strip(components)
+  // Nothing should be left for the server to drop; what is, is said before the
+  // page is turned into blocks.
+  ctx.report.tooLarge += components.reduce((sum, c) => sum + droppedOf(c), 0)
   const [body, root] = measured?.background || []
   return {
     renames: ctx.renames,
