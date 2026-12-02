@@ -111,6 +111,7 @@ import { matchesQuery, MOBILE_EDITOR_QUERY, NARROW_EDITOR_QUERY, useMediaQuery }
 import { fitHtmlEmbedLayout } from '../utils/htmlEmbedMeasure.js'
 import { pageHasMotion } from '../utils/motion.js'
 import { htmlSnippetSize } from '../utils/htmlSnippetSizing.js'
+import { addHtmlStep, takeHtmlStep } from '../utils/htmlHistory.js'
 import {
   canvasArrangeKeysLive,
   canvasClipboardOwnsShortcut,
@@ -1526,8 +1527,6 @@ function SiteEditor() {
     return () => window.clearTimeout(timer)
   }, [selectedComponentId, selectedEmbedSizeKey])
 
-  const HTML_HISTORY_CAP = 50
-
   // Single entry point for changing siteHtml: snapshots the previous value
   // for Undo and clears the Redo stack. `reseedWorkspace` forces an open
   // edit/source surface to reload the new document — required when the
@@ -1538,10 +1537,7 @@ function SiteEditor() {
     const previous = latestHtmlMapRef.current[currentPageId] || ''
     if (next === previous) return
     const at = nextHistoryStamp()
-    setHtmlPast((p) => [
-      ...p.slice(-(HTML_HISTORY_CAP - 1)),
-      { pageId: currentPageId, html: previous, at },
-    ])
+    setHtmlPast((past) => addHtmlStep(past, { pageId: currentPageId, html: previous, at }))
     setHtmlFuture([])
     // A new edit ends what could be redone in the OTHER undo list too: after
     // undoing a page delete, a change to the document left Redo lit, and it
@@ -1589,10 +1585,7 @@ function SiteEditor() {
     }
     const at = nextHistoryStamp()
     const previous = latestHtmlMapRef.current[pageId] || ''
-    setHtmlPast((p) => [
-      ...p.slice(-(HTML_HISTORY_CAP - 1)),
-      { pageId, html: previous, at },
-    ])
+    setHtmlPast((past) => addHtmlStep(past, { pageId, html: previous, at }))
     setHtmlFuture([])
     if (useEditorStore.getState().future.length) useEditorStore.setState({ future: [], futureAt: [] })
     setPageHtmlMap((m) => ({ ...m, [pageId]: htmlText }))
@@ -1635,11 +1628,11 @@ function SiteEditor() {
 
   function undoHtml() {
     if (!htmlPast.length) return
-    const entry = htmlPast[htmlPast.length - 1]
-    const reverse = reverseHtmlEntry(entry)
-    setHtmlPast(htmlPast.slice(0, -1))
-    setHtmlFuture((future) => [...future, reverse])
-    restoreHtmlEntry(entry)
+    const { step, rest } = takeHtmlStep(htmlPast)
+    const reverse = reverseHtmlEntry(step)
+    setHtmlPast(rest)
+    setHtmlFuture((future) => addHtmlStep(future, reverse))
+    restoreHtmlEntry(step)
   }
 
   // Undo takes the newest step of either stack: page documents, or the site
@@ -1652,7 +1645,7 @@ function SiteEditor() {
     if (currentPageIsHtml && (workspaceDirty || htmlTyping) && live != null && live !== siteHtml) {
       // Source can run ahead of the committed map. Undo that edit first and
       // keep its exact text for Redo instead of skipping it (and losing it).
-      setHtmlFuture([{ pageId: currentPageId, html: live, at: nextHistoryStamp() }])
+      setHtmlFuture(addHtmlStep([], { pageId: currentPageId, html: live, at: nextHistoryStamp() }))
       if (useEditorStore.getState().future.length) useEditorStore.setState({ future: [], futureAt: [] })
       workspaceRef.current?.setDocument?.(siteHtml)
       markHtmlDirty()
@@ -1681,11 +1674,11 @@ function SiteEditor() {
 
   function redoHtml() {
     if (!htmlFuture.length) return
-    const entry = htmlFuture[htmlFuture.length - 1]
-    const reverse = reverseHtmlEntry(entry)
-    setHtmlFuture(htmlFuture.slice(0, -1))
-    setHtmlPast((past) => [...past.slice(-(HTML_HISTORY_CAP - 1)), reverse])
-    restoreHtmlEntry(entry)
+    const { step, rest } = takeHtmlStep(htmlFuture)
+    const reverse = reverseHtmlEntry(step)
+    setHtmlFuture(rest)
+    setHtmlPast((past) => addHtmlStep(past, reverse))
+    restoreHtmlEntry(step)
   }
 
   // Switch the active page: commit whatever the open workspace surface holds
@@ -1831,7 +1824,7 @@ function SiteEditor() {
     }
     if (!Object.keys(documents).length) return
     const at = nextHistoryStamp()
-    setHtmlPast((past) => [...past.slice(-(HTML_HISTORY_CAP - 1)), { documents, at }])
+    setHtmlPast((past) => addHtmlStep(past, { documents, at }))
     setHtmlFuture([])
     if (useEditorStore.getState().future.length) useEditorStore.setState({ future: [], futureAt: [] })
     setPageHtmlMap(next)
