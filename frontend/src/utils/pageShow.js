@@ -46,9 +46,10 @@ function stepEntrance(value) {
 }
 
 // The room each key's element took, on the block that stands for it:
-// [key, from the element's top to the block's, room].
-export function showRooms(props) {
-  return (Array.isArray(props?.rooms) ? props.rooms : [])
+// [key, from where the room starts to the block's top, room]. `roomsMobile`
+// holds what it took on a phone, where that is not the same.
+export function showRooms(value) {
+  return (Array.isArray(value) ? value : [])
     .filter((room) => Array.isArray(room) && SHOW_KEY.test(room[0] || '') && Number.isFinite(Number(room[1])) && Number.isFinite(Number(room[2])))
     .slice(0, 16)
     .map(([key, above, room]) => [key, Math.max(0, Number(above)), Math.max(0, Number(room))])
@@ -87,11 +88,14 @@ export function showAttrs(props) {
   if (!props?.shownBy && !props?.onClick && !props?.showEntrance) return ''
   const keys = shownBy(props)
   const actions = clickActions(props)
-  const rooms = keys.length ? showRooms(props) : []
+  const rooms = (value) => (keys.length ? showRooms(value) : []).map((room) => room.join(':')).join(' ')
   const entrance = stepEntrance(props.showEntrance)
+  const room = rooms(props.rooms)
+  const phoneRoom = room && rooms(props.roomsMobile)
   return (keys.length ? ` data-pwb-show="${keys.join(' ')}"` : '')
     + (entrance ? ` data-pwb-show-entrance="${escAttr(JSON.stringify(entrance))}"` : '')
-    + (rooms.length ? ` data-pwb-room="${rooms.map((room) => room.join(':')).join(' ')}"` : '')
+    + (room ? ` data-pwb-room="${room}"` : '')
+    + (phoneRoom ? ` data-pwb-room-mobile="${phoneRoom}"` : '')
     + (actions.length ? ` data-pwb-do="${escAttr(JSON.stringify(actions))}"` : '')
 }
 
@@ -136,9 +140,12 @@ export function runActions(actions, on) {
 // block under it). A shown block moves up by the room given up above it in
 // its column, less what a shown block beside it still fills (a tall picture
 // next to the steps keeps the row as tall as it was). The box gets shorter
-// by what its bottom edge would move up. Returns each block's new top and
-// how much shorter the box gets.
-export function reflowLevel(items) {
+// by what its bottom edge would move up: the edge of its lowest block, or of
+// the room measured for a hidden one where that reaches further down, to the
+// bottom of the box at most (`height`): the padding of a panel that ends the
+// box goes with the panel. Returns each block's new top and how much shorter
+// the box gets.
+export function reflowLevel(items, height = 0) {
   // Spans of height, as [top, bottom] pairs. Kept inside, as the published
   // page gets this function as text.
   const union = (spans) => {
@@ -200,7 +207,12 @@ export function reflowLevel(items) {
   // What stands above the first change cannot move.
   const firstChange = Math.min(...changes.map((item) => item.y))
   const across = (a, b) => a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5
+  // A box is as tall as it needs to the next whole pixel, so it can end a
+  // little way into the one under it, and is still above it.
+  const slack = 2
   const byY = live.slice().sort((p, q) => p.y - q.y)
+  const bottom = live.length ? Math.max(...live.map((item) => item.y + item.h)) : 0
+  let floor = bottom
   // What each hidden block gives up: its measured room, or down to the
   // next block under it in its column.
   const given = new Map()
@@ -209,9 +221,10 @@ export function reflowLevel(items) {
     if (!a.hidden) continue
     if (Array.isArray(a.bands)) {
       given.set(a, a.bands)
+      for (let s = 0; s < a.bands.length; s++) floor = Math.max(floor, Math.min(a.bands[s][1], height))
       continue
     }
-    const minNext = a.y + a.h - 0.5
+    const minNext = a.y + a.h - slack
     let next = Infinity
     for (let j = 0; j < byY.length; j++) {
       const c = byY[j]
@@ -221,13 +234,12 @@ export function reflowLevel(items) {
         break
       }
     }
-    given.set(a, [[a.y, Math.max(a.y + a.h, next)]])
+    given.set(a, [[a.y, Math.max(a.y + a.h, Math.min(next, bottom))]])
   }
-  const bottom = live.length ? Math.max(...live.map((item) => item.y + item.h)) : 0
   const shift = (b) => {
     const removed = []
     const kept = []
-    const maxY = b.y + 0.5
+    const maxY = b.y + slack
     for (let i = 0; i < byY.length; i++) {
       const a = byY[i]
       if (a.y > maxY) break
@@ -248,7 +260,7 @@ export function reflowLevel(items) {
   }
   for (const b of live) if (!b.hidden && b.y > firstChange) ys[b.index] = b.y - shift(b)
   // The box's bottom edge, as wide as the box.
-  const edge = { x: -1e9, w: 2e9, y: bottom, h: 0 }
+  const edge = { x: -1e9, w: 2e9, y: floor, h: 0 }
   return { ys, cut: live.length ? Math.max(0, shift(edge)) : 0 }
 }
 
@@ -275,10 +287,11 @@ export function pageShowRuntime(reflow, act, validateEntrance) {
   // a phone, a container with phone layouts is fitted to its -mobile one.
   var FIT = 'data-pwb-container-height'
   var FITS = [FIT, FIT + '-mobile']
-  function fitOf(el) {
-    var phone = el.hasAttribute(FIT + '-mobile') && window.matchMedia && window.matchMedia('(max-width: 768px)').matches
-    return phone ? FIT + '-mobile' : FIT
+  function forScreen(el, name) {
+    var phone = el.hasAttribute(name + '-mobile') && window.matchMedia && window.matchMedia('(max-width: 768px)').matches
+    return phone ? name + '-mobile' : name
   }
+  function roomsOf(el) { return words(el.getAttribute(forScreen(el, 'data-pwb-room'))) }
   // Written over what the stylesheet says, whatever it says: a container's
   // blocks are placed on a phone by !important rules (schemaToFiles
   // containerPhoneCss), which a plain inline value would not move.
@@ -314,6 +327,20 @@ export function pageShowRuntime(reflow, act, validateEntrance) {
       else out.push(el)
     })
     return out
+  }
+  // How tall a container was drawn, for the screen it is on: its own style
+  // says the desktop's height until it is fitted.
+  function heightOf(level) {
+    var box = level.hasAttribute('data-pwb-container-root') && level.parentElement
+    return (box && Number(box.getAttribute(forScreen(box, FIT)))) || level.offsetHeight
+  }
+  // Where a block starts across the box it is in. One docked to the middle of
+  // a section hangs from its own middle (schemaToFiles regionChildInlineStyle),
+  // so its offset says where that is.
+  function leftOf(el) {
+    var match = /^matrix\(1, 0, 0, 1, (-?[\d.]+),/.exec(window.getComputedStyle(el).transform || '')
+    var half = el.offsetWidth / 2
+    return match && Math.abs(Number(match[1]) + half) <= 1 ? el.offsetLeft - half : el.offsetLeft
   }
   function scaleOf(level) {
     var match = /scale\(([\d.]+)\)/.exec(level.style.transform || '')
@@ -351,12 +378,12 @@ export function pageShowRuntime(reflow, act, validateEntrance) {
     // page is laid out once and not once for every box.
     var drawn = new Map()
     order.forEach(function (level) {
-      var height = level.offsetHeight
+      var height = heightOf(level)
       var width = level.offsetWidth
       var chain = []
       if (level !== page) {
         for (var el = level; el && el.parentElement; el = el.parentElement) {
-          chain.push({ el: el, h: el.offsetHeight })
+          chain.push({ el: el, h: el === level ? height : el.offsetHeight })
           if (el.parentElement.matches(LEVEL)) break
         }
       }
@@ -365,7 +392,7 @@ export function pageShowRuntime(reflow, act, validateEntrance) {
         w: width,
         chain: chain,
         kids: boxesIn(level).map(function (el) {
-          return { el: el, x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight }
+          return { el: el, x: leftOf(el), y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight }
         }),
       })
     })
@@ -375,7 +402,7 @@ export function pageShowRuntime(reflow, act, validateEntrance) {
     var pageTop = function (el) { return (el.getBoundingClientRect().top + window.scrollY) / scale }
     var spans = {}
     for (var b = 0; b < boxes.length; b++) {
-      words(boxes[b].getAttribute('data-pwb-room')).forEach(function (entry) {
+      roomsOf(boxes[b]).forEach(function (entry) {
         var bits = entry.split(':')
         if (!Number(bits[2])) return
         var top = pageTop(boxes[b]) - Number(bits[1])
@@ -396,7 +423,7 @@ export function pageShowRuntime(reflow, act, validateEntrance) {
       // its blocks give up their room as if none was measured.
       var holders = {}
       seen.kids.forEach(function (kid) {
-        words(kid.el.getAttribute('data-pwb-room')).forEach(function (entry) {
+        roomsOf(kid.el).forEach(function (entry) {
           var bits = entry.split(':')
           if (Number(bits[1]) || Number(bits[2])) holders[bits[0]] = true
         })
@@ -409,9 +436,9 @@ export function pageShowRuntime(reflow, act, validateEntrance) {
         var stretch = level !== page && shown === 'shown' && kid.y <= 1 && kid.h >= seen.h * 0.9
           && (kid.w <= 12 || kid.w >= seen.w * 0.95)
         // The room measured for the keys that hide it (utils/htmlToCanvas.js marked).
-        var rooms = kid.el.getAttribute('data-pwb-room')
-        if (shown === 'hidden' && rooms) {
-          var entries = words(rooms).map(function (entry) { return entry.split(':') }).filter(function (bits) { return on[bits[0]] === false })
+        var rooms = roomsOf(kid.el)
+        if (shown === 'hidden' && rooms.length) {
+          var entries = rooms.map(function (entry) { return entry.split(':') }).filter(function (bits) { return on[bits[0]] === false })
           bands = []
           var known = entries.every(function (bits) {
             if (holders[bits[0]]) {
@@ -433,7 +460,7 @@ export function pageShowRuntime(reflow, act, validateEntrance) {
         var empty = shown === 'shown' && empties.has(kid.el)
         return { x: kid.x, y: kid.y, w: kid.w, h: kid.h, hidden: shown === 'hidden' || empty, gone: shown === 'gone', stretch: stretch, cut: empty ? 0 : cuts.get(kid.el) || 0, bands: empty ? undefined : bands }
       })
-      var result = reflow(items)
+      var result = reflow(items, level === page ? 0 : seen.h)
       seen.kids.forEach(function (kid, n) {
         remember(kid.el)
         if (items[n].hidden || items[n].gone) put(kid.el, 'display', 'none')
@@ -466,7 +493,7 @@ export function pageShowRuntime(reflow, act, validateEntrance) {
         remember(link.el)
         put(link.el, 'height', Math.max(0, link.h - cut) + 'px')
         put(link.el, 'min-height', '0px')
-        if (link.el.hasAttribute(FIT)) link.el.setAttribute(fitOf(link.el), String(Math.max(0, seen.chain[0].h - result.cut)))
+        if (link.el.hasAttribute(FIT)) link.el.setAttribute(forScreen(link.el, FIT), String(Math.max(0, seen.chain[0].h - result.cut)))
         if (n === seen.chain.length - 1) cuts.set(link.el, cut)
       })
     })

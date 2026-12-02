@@ -60,7 +60,23 @@ def test_the_room_a_key_took_is_kept_on_a_block_shown_by_keys_and_nowhere_else()
         {**_block(rooms=[['s1', 1, 2]]), 'id': 'b2'},
     ]))['pages'][0]
     assert page['components'][0]['props']['rooms'] == [['s1', 8.0, 120.56], ['s2', 0.0, 0.0]]
+    assert 'roomsMobile' not in page['components'][0]['props']
     assert 'rooms' not in page['components'][1]['props']
+
+
+def test_the_room_a_key_takes_on_a_phone_is_kept_beside_the_one_on_the_desktop():
+    page = validate_and_clean_schema(_page([
+        _block(shownBy=['s1'], rooms=[['s1', 8, 120]], roomsMobile=[['s1', 8, 240.555], ['bad key', 1, 2]]),
+        {**_block(shownBy=['s1'], roomsMobile=[['s1', 8, 240]]), 'id': 'b2'},
+    ]))['pages'][0]
+    assert page['components'][0]['props']['roomsMobile'] == [['s1', 8.0, 240.56]]
+    # Without one on the desktop there is nothing for it to replace.
+    assert 'roomsMobile' not in page['components'][1]['props']
+
+
+def test_a_text_keeps_how_its_lines_are_balanced():
+    page = validate_and_clean_schema(_page([{**_block(), 'styles': {'textWrap': 'balance', 'textWhatever': 'x'}}]))['pages'][0]
+    assert page['components'][0]['styles'] == {'textWrap': 'balance'}
 
 
 def test_a_revealed_step_keeps_its_bounded_entrance_on_save():

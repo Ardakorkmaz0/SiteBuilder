@@ -64,6 +64,7 @@ ALLOWED_STYLE_KEYS = {
     # Digits of equal width (tabular-nums): they decide where a line of
     # figures breaks.
     'fontVariantNumeric',
+    'textWrap',
 }
 
 ALLOWED_URL_SCHEMES = ('http://', 'https://', 'mailto:', 'tel:')
@@ -727,6 +728,10 @@ def sanitize_shared_props(props):
         rooms = sanitize_show_rooms(props.get('rooms'))
         if rooms:
             clean['rooms'] = rooms
+            # The same on a phone, where it is not the same.
+            phone_rooms = sanitize_show_rooms(props.get('roomsMobile'))
+            if phone_rooms:
+                clean['roomsMobile'] = phone_rooms
     on_click = sanitize_show_actions(props.get('onClick'))
     if on_click:
         clean['onClick'] = on_click

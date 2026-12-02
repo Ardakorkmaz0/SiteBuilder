@@ -77,6 +77,24 @@ describe('where the blocks of a box stand once some are hidden', () => {
     expect(ys).toEqual([0, 30, 0])
   })
 
+  it('gives up the padding under a hidden panel that ends the box, down to the bottom of the box', () => {
+    // A box 200 tall: tabs, an open panel, and a hidden one that fills the rest, 20px of padding under its words.
+    const panels = [box(0, 40), box(60, 40), box(120, 60, { hidden: true, bands: [[100, 200]] })]
+
+    expect(reflowLevel(panels, 200)).toEqual({ ys: [0, 60, 120], cut: 100 })
+    // Room measured past the bottom of the box is not the box's to give.
+    expect(reflowLevel([box(0, 40), box(60, 40), box(120, 60, { hidden: true, bands: [[100, 900]] })], 200).cut).toBe(100)
+    // Without a measured room nothing says the box ends with the block.
+    expect(reflowLevel([box(0, 40), box(60, 40), box(120, 60, { hidden: true })], 200).cut).toBe(60)
+  })
+
+  it('moves what stands under a box that was rounded up a pixel into it', () => {
+    const { ys } = reflowLevel([box(0, 301, { cut: 120 }), box(300, 40)])
+
+    // By all of it but that pixel.
+    expect(ys).toEqual([0, 181])
+  })
+
   it('does not count the blocks of another part at all', () => {
     // Chapters drawn in the same place: the hidden one's blocks are gone, not room given up.
     const { ys, cut } = reflowLevel([box(0, 100), box(140, 900, { gone: true }), box(140, 300)])
@@ -135,6 +153,12 @@ describe('what a block and a page carry', () => {
   it('writes the room the element of each key took, with the keys', () => {
     expect(showAttrs({ shownBy: ['k1', 'k2'], rooms: [['k1', 8, 120.5], ['bad key', 1, 2], ['k2', 0, 0]] }))
       .toBe(' data-pwb-show="k1 k2" data-pwb-room="k1:8:120.5 k2:0:0"')
+  })
+
+  it('writes the room it takes on a phone beside it, where the two are not the same', () => {
+    expect(showAttrs({ shownBy: ['k1'], rooms: [['k1', 8, 120]], roomsMobile: [['k1', 8, 240.5]] }))
+      .toBe(' data-pwb-show="k1" data-pwb-room="k1:8:120" data-pwb-room-mobile="k1:8:240.5"')
+    expect(showAttrs({ shownBy: ['k1'], roomsMobile: [['k1', 8, 240.5]] })).toBe(' data-pwb-show="k1"')
   })
 
   it('limits silent reveals to keys changed by the same click', () => {
@@ -292,6 +316,49 @@ describe('the published page', () => {
 
     document.getElementById('toggle').click()
     expect(document.getElementById('box').getAttribute('data-pwb-container-height')).toBe('300')
+  })
+
+  it('counts a block docked to the middle of a section where it is drawn, not from its middle', () => {
+    // The card hangs from its own middle (left: 50%, moved back by half): its
+    // offset is 300, and it is drawn from 0 to 600, over the note under it.
+    open(`<div class="page" data-pwb-keys="s" style="position:relative;height:400px">
+      ${toggle(['s'])}
+      <div id="card" style="position:absolute;left:300px;top:60px;width:600px;height:200px;transform:matrix(1, 0, 0, 1, -300, 0)">
+        <div data-pwb-container-root style="position:absolute;left:0px;top:0px;width:600px;height:200px">
+          ${at(0, 80)}
+          ${at(80, 120, ' data-pwb-show="s" data-pwb-room="s:0:120"')}
+        </div>
+      </div>
+      <div id="note" style="position:absolute;left:0px;top:280px;width:200px;height:40px"></div>
+    </div>`)
+
+    expect(document.getElementById('card').style.height).toBe('80px')
+    expect(top('note')).toBe('160px')
+  })
+
+  it('gives up the room a hidden part takes on a phone, in the box as tall as it is there', () => {
+    const wide = `<div class="page" data-pwb-keys="s" style="position:relative;height:900px">
+      ${toggle(['s'])}
+      <div id="wrap" style="position:absolute;left:0px;top:60px;width:600px;height:500px">
+        <div id="box" data-pwb-container-height="200" data-pwb-container-height-mobile="500" style="position:relative;width:600px;height:500px">
+          <div data-pwb-container-root style="position:absolute;left:0px;top:0px;width:600px;height:200px">
+            ${at(0, 100)}
+            ${at(120, 340, ' data-pwb-show="s" data-pwb-room="s:20:100" data-pwb-room-mobile="s:20:400"')}
+          </div>
+        </div>
+      </div>
+      ${at(580, 40).replace('<div', '<div id="after"')}
+    </div>`
+    const media = window.matchMedia
+    window.matchMedia = (query) => ({ matches: query === '(max-width: 768px)' })
+    try {
+      open(wide)
+    } finally {
+      window.matchMedia = media
+    }
+
+    expect(document.getElementById('box').getAttribute('data-pwb-container-height-mobile')).toBe('100')
+    expect(top('after')).toBe('180px')
   })
 
   it('hides a block pinned to the screen, and a block in a box that lays its blocks out by itself', () => {
