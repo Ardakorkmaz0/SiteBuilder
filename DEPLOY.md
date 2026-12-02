@@ -503,6 +503,11 @@ A complete, reviewable example is in
 Merge it with the current Caddyfile, retaining other sites and the real Django admin
 path; it is not automatically applied by `deploy.sh`.
 
+It also tells browsers to keep the files in `/assets/` for a year, since a changed file
+there has another name. Put a new build in place with `deploy/install-dist.sh`, as
+`deploy.sh` does: it moves each file in whole and `index.html` last, so no browser
+keeps half of a script.
+
 - Set Caddy's `SITEBUILDER_APP_HOST` to the platform hostname, and
   `SITEBUILDER_WEB_ROOT` to the frontend build directory (default `/srv/sitebuilder/dist`).
 - Keep the backend reachable only through loopback/private networking. The example

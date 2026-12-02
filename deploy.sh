@@ -63,18 +63,22 @@ say "Backend güncelleniyor"
 ssh "$HOST" "cd $REMOTE_APP && git pull --ff-only && sudo docker compose up -d --build"
 
 # --- 3. Arayüzü yükle -------------------------------------------------------
-# Yeni paket eskisinin ÜSTÜNE açılır; eski parçalar hemen silinmez. Dağıtımdan
+# Yeni paket eskisinin ÜSTÜNE konur; eski parçalar hemen silinmez. Dağıtımdan
 # önce açılmış bir sekme, sonradan yüklenen parçaları (editör, sihirbaz, şablon
 # galerisi…) kendi eski adlarıyla ister. Eskiden hepsi silindiği için o sekme
 # "Bu ekranda bir sorun oluştu" ekranına düşüyordu: sunucu olmayan dosya yerine
 # index.html döndürüyor. Hash'li adlar çakışmaz; birikmesin diye yalnızca
 # KEEP_DAYS günden eski parçalar silinir. Hangi sürümün canlı olduğunu
 # index.html söyler (aşağıdaki doğrulama ona bakar).
+#
+# Dosyalar yerine tek tek TAŞINIR ve index.html en son değişir
+# (deploy/install-dist.sh). Tarayıcılar /assets/ içindekileri bir yıl saklıyor:
+# yarısı yazılmışken okunan bir betik o tarayıcıda bozuk kalırdı.
 KEEP_DAYS="${SITEBUILDER_KEEP_ASSET_DAYS:-14}"
 say "Arayüz yükleniyor"
 tar czf /tmp/sb-dist.tgz -C "$DIST" .
 scp -q /tmp/sb-dist.tgz "$HOST:/tmp/"
-ssh "$HOST" "sudo tar xzf /tmp/sb-dist.tgz -C $REMOTE_WEB && sudo find $REMOTE_WEB/assets -type f -mtime +$KEEP_DAYS -delete && rm /tmp/sb-dist.tgz"
+ssh "$HOST" "sudo bash -s -- /tmp/sb-dist.tgz $REMOTE_WEB $KEEP_DAYS && rm /tmp/sb-dist.tgz" < "$ROOT/deploy/install-dist.sh"
 rm -f /tmp/sb-dist.tgz
 
 # --- 4. CANLIDAN doğrula ----------------------------------------------------
