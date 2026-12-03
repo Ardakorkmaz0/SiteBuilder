@@ -164,6 +164,34 @@ test('a page with hundreds of answers that show nothing is read without waiting 
   expect(Date.now() - started).toBeLessThan(30_000)
 })
 
+test('the app under the frame a page is read in can be used meanwhile', async ({ page: tab }) => {
+  await tab.goto('/login')
+  const name = tab.getByRole('textbox', { name: /username|kullanıcı adı/i })
+  await expect(name).toBeVisible()
+  // Read for as long as it takes to use the app: each button is waited for.
+  const source = page(
+    "document.querySelectorAll('button').forEach((button) => { button.onclick = () => { setInterval(() => {}, 50) } })",
+    Array.from({ length: 12 }, (_, i) => `<button type="button">Wait ${i}</button>`).join(' '),
+  )
+  await tab.evaluate((html) => {
+    window.reading = import('/src/utils/htmlPageMeasure.js').then(({ measureHtmlPage }) => measureHtmlPage(html, { width: 1280, timeout: 60000 }))
+    window.reading.then(() => { window.read = true })
+  }, source)
+  const frame = tab.locator('iframe[sandbox="allow-scripts"]')
+  await expect(frame).toBeAttached()
+  const over = await frame.boundingBox()
+  const field = await name.boundingBox()
+  expect(over.x <= field.x && over.x + over.width >= field.x + field.width && over.y + over.height >= field.y + field.height).toBe(true)
+
+  await tab.mouse.click(field.x + field.width / 2, field.y + field.height / 2)
+  await tab.keyboard.type('someone')
+  expect(await tab.evaluate(() => window.read)).toBeUndefined()
+  await expect(name).toBeFocused()
+  await expect(name).toHaveValue('someone')
+  expect(await tab.evaluate(async () => (await window.reading).ranScripts)).toBe(true)
+  await expect(name).toHaveValue('someone')
+})
+
 test('a count of steps reads as it does when the steps are opened', async ({ page: tab }) => {
   const { schema } = await convertFidelityPage(tab, page(
     `const steps = [...document.querySelectorAll('.step')]
