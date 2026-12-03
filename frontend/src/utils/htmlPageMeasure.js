@@ -11,6 +11,128 @@
 import { MAX_PAGE_FONTS, fontSpecsFromHref } from './googleFonts.js'
 import { withoutExecutableScripts } from './htmlRuntime.js'
 
+// What a press of a button sets going on the page: timers, frames, requests. The
+// reader presses every button of the page, and one that did nothing may still be
+// about to: whether it is worth waiting for is known from here. Most do nothing,
+// and a page with a thousand answers to choose from was waited for a third of a
+// second each, longer than the reading may take.
+//
+// Runs in the page before any script of its own, as text: it must stand alone.
+// What runs because of a press (and what that starts in turn) counts as that
+// press's. One taken for a press's that is not only costs a short wait.
+function watchWork(win) {
+  // Later than this is not waited for: a message that goes away after a while.
+  const SOON = 350
+  const { setTimeout: later, requestAnimationFrame: draw, MessageChannel: Channel } = win
+  const open = new Map()
+  const count = (of, by) => open.set(of, (open.get(of) || 0) + by)
+  // The press whose work is running, and the one that is being made.
+  let press = 0
+  let held = 0
+  let last = 0
+  const wait = (ms) => new Promise((resolve) => { later.call(win, resolve, ms) })
+  // The end of what is running now, with the promises that wait on it.
+  const channel = new Channel()
+  const { postMessage } = win.MessagePort.prototype
+  const turns = []
+  const turn = () => new Promise((resolve) => { turns.push(resolve); postMessage.call(channel.port2, 0) })
+  channel.port1.onmessage = () => turns.shift()()
+  // The next frame, and what the page is told with it. Where none is drawn, a moment.
+  const frame = () => Promise.race([new Promise((resolve) => { draw.call(win, resolve) }).then(turn).then(turn), wait(100)])
+
+  // `ids`: which of the timers that are still to run are counted. Timers share
+  // their numbers, frames have their own. One that repeats runs until it is cleared.
+  const track = (set, clear, ids, repeats = false) => {
+    const start = win[set]
+    const stop = win[clear]
+    if (typeof start !== 'function') return
+    win[set] = (run, ...rest) => {
+      const of = press
+      if (!of || typeof run !== 'function' || Number(rest[0]) > SOON) return start.call(win, run, ...rest)
+      const id = start.call(win, function counted(...args) {
+        if (!repeats) {
+          ids.delete(id)
+          later.call(win, () => count(of, -1), 0)
+        }
+        press = of
+        turn().then(() => { if (press === of) press = held })
+        return run.apply(this, args)
+      }, ...rest)
+      ids.set(id, of)
+      count(of, 1)
+      return id
+    }
+    win[clear] = (id) => {
+      if (ids.has(id)) {
+        count(ids.get(id), -1)
+        ids.delete(id)
+      }
+      return stop.call(win, id)
+    }
+  }
+  const timers = new Map()
+  track('setTimeout', 'clearTimeout', timers)
+  track('setInterval', 'clearInterval', timers, true)
+  track('requestAnimationFrame', 'cancelAnimationFrame', new Map())
+  track('requestIdleCallback', 'cancelIdleCallback', new Map())
+
+  // What is over when the promise `end` gives is, and a moment for what is then done.
+  // Not waited for where it gives none.
+  const trackEnd = (owner, name, end) => {
+    const start = owner?.[name]
+    if (typeof start !== 'function') return
+    owner[name] = function counted(...args) {
+      const of = press
+      const going = start.apply(this, args)
+      const ending = of && end(going, this)
+      if (ending) {
+        count(of, 1)
+        const over = () => { later.call(win, () => count(of, -1), 20) }
+        ending.then(over, over)
+      }
+      return going
+    }
+  }
+  trackEnd(win, 'fetch', (answer) => answer)
+  trackEnd(win.XMLHttpRequest?.prototype, 'send', (_, request) => request.readyState < 4 && new Promise((resolve) => { request.addEventListener('loadend', resolve) }))
+  trackEnd(win.MessagePort.prototype, 'postMessage', turn)
+  trackEnd(win.Element.prototype, 'animate', (moving) => moving.effect.getComputedTiming().endTime <= SOON && moving.finished)
+  trackEnd(win.Document.prototype, 'startViewTransition', (change) => change.updateCallbackDone)
+  // With the next frame the page is told that it was scrolled, that a dialog was
+  // closed, and where what it watches is, or how big: from then on whenever that
+  // changes. `told` is the last press that did one of these.
+  let told = 0
+  let watches = false
+  const trackNews = (owner, ...names) => {
+    for (const name of names) {
+      const start = owner?.[name]
+      if (typeof start !== 'function') continue
+      owner[name] = function counted(...args) {
+        told = press || told
+        watches = watches || name === 'observe'
+        return start.apply(this, args)
+      }
+    }
+  }
+  trackNews(win, 'scroll', 'scrollTo', 'scrollBy')
+  trackNews(win.Element.prototype, 'scroll', 'scrollTo', 'scrollBy', 'scrollIntoView')
+  trackNews(win.HTMLDialogElement?.prototype, 'close')
+  trackNews(win.IntersectionObserver?.prototype, 'observe')
+  trackNews(win.ResizeObserver?.prototype, 'observe')
+  win.__pwbWork = {
+    begin: () => { last += 1; held = last; press = last; return last },
+    end: (of) => {
+      if (held === of) held = 0
+      if (press === of) press = 0
+    },
+    busy: (of) => (open.get(of) || 0) > 0,
+    news: (of, changed) => told === of || (watches && changed),
+    turn,
+    frame,
+    wait,
+  }
+}
+
 // Reads the document it is in, or the one in `frameWindow`. It is shipped
 // into the measured document as source text, so it must stand alone: nothing
 // from this module may be used inside it. Resolves with the reading, and
@@ -938,7 +1060,25 @@ function readPage(token, frameWindow) {
 
   // A frame read from outside has no scripts of its own, and a timer set on
   // its window would never fire: the clock is the reader's own window.
-  const settle = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms))
+  // Nor is a wait of the reader's the page's work (watchWork).
+  const work = token ? win.__pwbWork : null
+  const settle = (ms) => (work ? work.wait(ms) : new Promise((resolve) => window.setTimeout(resolve, ms)))
+  // Does something on the page and waits for what that sets going, `most` ms at the
+  // longest, and 25 once `there` says that what it is done for has happened. Where
+  // the page's work is not counted, it is given the time either way.
+  const andWait = async (run, most, there = () => false) => {
+    const of = work?.begin()
+    await run()
+    if (work) {
+      await work.turn()
+      work.end(of)
+    } else await settle(25)
+    for (let waited = work ? 0 : 25, since = 0; (!work || work.busy(of)) && waited < most; waited += 10) {
+      if (there()) since += 10
+      if (since > 25 || (!work && since)) return
+      await settle(10)
+    }
+  }
   const send = (data) => {
     if (token) {
       try { win.parent.postMessage({ type: 'pwb-page-measured', token, data }, '*') } catch { /* no one to tell */ }
@@ -1121,17 +1261,11 @@ function readPage(token, frameWindow) {
     }
     let shows = false
     try {
-      link.click()
-      await settle(25)
-      if (hiddenRoot(part)) await settle(95)
-      if (hiddenRoot(part)) {
-        go(link.getAttribute('href'))
-        await settle(25)
-        if (hiddenRoot(part)) await settle(125)
-      }
-      shows = !hiddenRoot(part)
-      go(home)
-      await settle(25)
+      const there = () => !hiddenRoot(part)
+      await andWait(() => link.click(), 120, there)
+      if (!there()) await andWait(() => go(link.getAttribute('href')), 150, there)
+      shows = there()
+      await andWait(() => go(home), 25)
     } catch { /* not shown */ }
     log.push(...watch.takeRecords())
     watch.disconnect()
@@ -1266,36 +1400,40 @@ function readPage(token, frameWindow) {
     if (!keyed.has(el)) keyed.set(el, `k${(keyCount += 1).toString(36)}`)
     return root(keyed.get(el))
   }
+  const looks = new WeakMap()
   const ownShown = (el) => {
     if (el.hidden) return false
-    const cs = win.getComputedStyle(el)
+    // Live: it says how the element looks now, whenever it is read.
+    if (!looks.has(el)) looks.set(el, win.getComputedStyle(el))
+    const cs = looks.get(el)
     if (cs.display === 'none' || cs.visibility === 'hidden') return false
     const box = el.parentElement
     return !(box && box.tagName === 'DETAILS' && !box.open && el.tagName !== 'SUMMARY')
   }
-  const rememberLook = (el, className, text) => {
-    const prev = revealedLooks.get(el) || {}
-    revealedLooks.set(el, {
-      className: className ?? prev.className,
-      text: text ?? prev.text,
-    })
+  const lookOf = (el) => {
+    if (!revealedLooks.has(el)) revealedLooks.set(el, {})
+    return revealedLooks.get(el)
   }
+  // What a press has shown, as it reads then. What is inside a part stays as it read
+  // when the part was first opened: the count of its steps goes on with them, and a
+  // visitor who opens it finds the first.
   const recordRevealed = (shown, records) => {
-    for (const el of shown) {
-      if (el.hasAttribute('class')) rememberLook(el, el.getAttribute('class'), undefined)
-      if (el.children.length === 0 && (el.textContent || '').trim()) rememberLook(el, undefined, el.textContent)
-      for (const sub of el.querySelectorAll('*')) {
-        if (sub.hasAttribute('class')) rememberLook(sub, sub.getAttribute('class'), undefined)
-        if (sub.children.length === 0 && (sub.textContent || '').trim()) rememberLook(sub, undefined, sub.textContent)
+    const read = (el, opened) => {
+      const look = lookOf(el)
+      if (look.opened || el.children.length || !(el.textContent || '').trim()) return
+      look.text = el.textContent
+      look.opened = opened
+    }
+    for (const part of shown) {
+      for (const el of [part, ...part.querySelectorAll('*')]) {
+        if (el.hasAttribute('class')) lookOf(el).className = el.getAttribute('class')
+        read(el, true)
       }
     }
     for (const record of records) {
       if (record.type !== 'characterData' && record.type !== 'childList') continue
-      const targetEl = record.target.nodeType === 1 ? record.target : record.target.parentElement
-      if (!targetEl || targetEl.closest?.('button, summary, [role="button"]')) continue
-      if (targetEl.children.length === 0 && (targetEl.textContent || '').trim()) {
-        rememberLook(targetEl, undefined, targetEl.textContent)
-      }
+      const el = record.target.nodeType === 1 ? record.target : record.target.parentElement
+      if (el && !el.closest?.('button, summary, [role="button"]')) read(el, false)
     }
   }
 
@@ -1303,17 +1441,34 @@ function readPage(token, frameWindow) {
     const holdsState = chapterCheck()
     const frames = entranceFrames()
     const samples = new Map()
-    const pressable = (el) => !el.disabled && !el.hasAttribute(DO_ATTR) && !el.hasAttribute(SWITCH_ATTR) && !el.closest('a[href]')
-      && !holdsState(el) && !el.closest('[data-lab], .timer') && !el.classList?.contains('p-zoom')
-      && (el.checkVisibility ? el.checkVisibility({ visibilityProperty: true }) : el.getClientRects().length > 0)
-    const buttons = () => [...doc.body.querySelectorAll('button, summary, [role="button"]')].filter(pressable)
     const log = []
-    const watch = new MutationObserver((list) => { log.push(...list) })
+    // Whether an element is a button to learn at all, and whether it can be
+    // pressed as the page stands now. The first does not change by pressing
+    // others, and leaves out those of the other chapters, most of a long page's.
+    const learnable = (el) => !el.hasAttribute(DO_ATTR) && !el.hasAttribute(SWITCH_ATTR) && !el.closest('a[href]')
+      && !holdsState(el) && !el.closest('[data-lab], .timer') && !el.classList?.contains('p-zoom')
+    const pressableNow = (el) => !el.disabled && (el.checkVisibility ? el.checkVisibility({ visibilityProperty: true }) : el.getClientRects().length > 0)
+    const pressable = (el) => learnable(el) && pressableNow(el)
+    // They are looked for again only when elements were put in or taken out.
+    let known = null
+    let knownAt = -1
+    let drawn = 0
+    const note = (records) => {
+      if (records.some(drawsElements)) drawn += 1
+      log.push(...records)
+    }
+    const watch = new MutationObserver(note)
     // From <html> down: a button that changes the page's language or its
     // palette does it there, and unless that is put back too the page is read
     // in whatever state the last button pressed left it.
     watch.observe(doc.documentElement, WATCH_ALL)
-    const flush = () => { log.push(...watch.takeRecords()) }
+    const flush = () => { note(watch.takeRecords()) }
+    const buttons = () => {
+      flush()
+      if (knownAt !== drawn) known = [...doc.body.querySelectorAll('button, summary, [role="button"]')].filter(learnable)
+      knownAt = drawn
+      return known.filter(pressableNow)
+    }
     // Back to how the page stood when it opened.
     const backTo = (mark) => {
       flush()
@@ -1326,25 +1481,59 @@ function readPage(token, frameWindow) {
       flush()
       log.length = mark
     }
-    const press = async (button, fast = false) => {
+    // `again`: a button that was learnt already, pressed to see what it closes. How
+    // what it shows looks and comes in is known.
+    const press = async (button, again = false) => {
+      // What one before set going by a way that is not counted (watchWork) and has
+      // come since is not this one's.
+      await work?.turn()
       flush()
       const mark = log.length
+      const of = work?.begin()
       button.click()
       flush()
-      if (frames?.size && log.length > mark) flips(mark, button)
-      await settle(fast ? 10 : 25)
-      flush()
-      let seen = log.length > mark ? flips(mark) : { shown: [], hidden: [] }
-      let delayed = false
-      if (!fast) {
-        for (let wait = 0; !seen.shown.length && !seen.hidden.length && wait < (log.length > mark ? 3 : 6); wait++) {
-          delayed = true
-          await settle(50)
-          seen = flips(mark)
-        }
+      let seen = { shown: [], hidden: [] }
+      let looked = mark
+      if (!again && frames?.size && log.length > mark) {
+        seen = flips(mark, button)
+        looked = log.length
       }
-      if (seen.shown.length) recordRevealed(seen.shown, log.slice(mark))
-      return { ...seen, delayed }
+      // What it did at once, and in the promises after.
+      await (work ? work.turn() : settle(0))
+      work?.end(of)
+      const look = () => {
+        flush()
+        if (log.length > looked) {
+          seen = flips(mark)
+          looked = log.length
+        }
+        return seen.shown.length + seen.hidden.length > 0
+      }
+      // What it set going may show or hide a part yet, or more of it.
+      let some = look()
+      for (let waited = 0; work?.busy(of) && waited < (some ? 25 : 355);) {
+        const step = waited ? 25 : 5
+        await settle(step)
+        waited += step
+        some = look()
+      }
+      if (!some && work?.news(of, log.length > mark)) {
+        await work.frame()
+        look()
+      }
+      if (!again && seen.shown.length) recordRevealed(seen.shown, log.slice(mark))
+      return { ...seen, mark }
+    }
+    // What is inside an element and can be shown or hidden with it: not the pieces
+    // of a formula or a drawing, hundreds in a few lines of mathematics.
+    const PIECES = `${MATH}, svg`
+    const insideOf = (el) => {
+      const inside = []
+      const walker = doc.createTreeWalker(el, 1 /* NodeFilter.SHOW_ELEMENT */, {
+        acceptNode: (node) => (node.parentElement !== el && node.parentElement.matches(PIECES) ? 2 /* FILTER_REJECT */ : 1),
+      })
+      while (inside.length <= 400 && walker.nextNode()) inside.push(walker.currentNode)
+      return inside
     }
     // What the changes since `mark` have shown and hidden: each changed
     // element and what is inside it, looked at with the old attributes put
@@ -1364,7 +1553,7 @@ function readPage(token, frameWindow) {
       for (const el of was.keys()) {
         looked.add(el)
         for (const kid of el.children) looked.add(kid)
-        const inside = el.querySelectorAll('*')
+        const inside = insideOf(el)
         if (inside.length <= 400) inside.forEach((item) => looked.add(item))
       }
       const list = [...looked].filter((el) => !holdsState(el) && el !== doc.body)
@@ -1423,24 +1612,21 @@ function readPage(token, frameWindow) {
     }
     const learn = async (button) => {
       presses += 1
-      flush()
-      const mark = log.length
-      const first = await press(button, false)
+      const first = await press(button)
       if (!first.shown.length && !first.hidden.length) {
-        noticeWords(button, mark)
+        noticeWords(button, first.mark)
         return false
       }
       brings.set(button, first.shown)
-      const fast = !first.delayed
       presses += 1
-      const second = pressable(button) || button.tagName === 'SUMMARY' ? await press(button, fast) : { shown: [], hidden: [] }
+      const second = pressable(button) || button.tagName === 'SUMMARY' ? await press(button) : { shown: [], hidden: [] }
       if (same(second.shown, first.hidden) && same(second.hidden, first.shown)) {
         plan.set(button, [{ do: 'toggle', units: [...first.shown, ...first.hidden] }])
       } else if (first.shown.length && !first.hidden.length && second.shown.length && !second.hidden.length && !second.shown.some((el) => first.shown.includes(el))) {
         const steps = [first.shown, second.shown]
         while (!out() && pressable(button)) {
           presses += 1
-          const more = await press(button, fast)
+          const more = await press(button)
           if (!more.shown.length || more.hidden.length) break
           steps.push(more.shown)
         }
@@ -1450,7 +1636,7 @@ function readPage(token, frameWindow) {
         const steps = [first.hidden, second.hidden]
         while (!out() && pressable(button)) {
           presses += 1
-          const more = await press(button, fast)
+          const more = await press(button)
           if (!more.hidden.length || more.shown.length) break
           steps.push(more.hidden)
         }
@@ -1576,6 +1762,8 @@ function readPage(token, frameWindow) {
         for (let box = button.parentElement; box && box !== doc.body; box = box.parentElement) if (box.contains(other)) return box.querySelectorAll('button').length < 40
         return false
       })
+      // Nothing to press first: it would do nothing again.
+      if (!scope.length) continue
       for (const [other, actions] of scope) {
         let guard = 0
         while (pressable(other) && guard < 30 && !out()) {
@@ -1780,9 +1968,9 @@ function readPage(token, frameWindow) {
   // not at once: wait until the width has really changed (or give up). One of
   // the editor's own origin is resized at once, or not at all.
   const reachWidth = async (width) => {
-    for (let waited = 0; token && waited < 3000; waited += 50) {
+    for (let waited = 0; token && waited < 3000; waited += 10) {
       if (Math.abs(win.innerWidth - width) <= 1) return true
-      await settle(50)
+      await settle(10)
     }
     return Math.abs(win.innerWidth - width) <= 1
   }
@@ -1961,9 +2149,17 @@ function readPage(token, frameWindow) {
     }
     let result = null
     let added = []
-    if ((await askWidth(PHONE_WIDTH)) && (await reachWidth(PHONE_WIDTH))) {
+    // The page may draw itself anew for the width, a moment after it is told.
+    const widthBe = async (width) => {
+      let there = false
+      await andWait(async () => {
+        there = (await askWidth(width)) && (await reachWidth(width))
+        await settle(work ? 40 : 95)
+      }, work ? 250 : 25)
+      return there
+    }
+    if (await widthBe(PHONE_WIDTH)) {
       narrow()
-      await settle(120)
       win.scrollTo(0, 0)
       const frames = groups.size ? entranceFrames() : null
       for (const [{ box }, { changed, targets }] of groups) {
@@ -2007,8 +2203,7 @@ function readPage(token, frameWindow) {
     }
     // Back to the width the rest of the reading is done at, whatever
     // happened above; the next part must not be read at a phone's width.
-    await askWidth(wide)
-    if (!(await reachWidth(wide))) {
+    if (!(await widthBe(wide))) {
       for (const [node] of read) {
         delete node.m
         delete node.ms
@@ -2016,7 +2211,6 @@ function readPage(token, frameWindow) {
       for (const [parent, node] of added) parent.kids = parent.kids.filter((kid) => kid !== node)
       result = null
     }
-    await settle(120)
     win.scrollTo(0, 0)
     return result
   }
@@ -2168,19 +2362,18 @@ function readPage(token, frameWindow) {
         await Promise.race([doc.fonts?.ready || Promise.resolve(), settle(1000)])
         return reply(await snapshot())
       }
-      state.link.click()
-      await settle(40)
-      if (hiddenRoot(state.part)) await settle(160)
-      if (hiddenRoot(state.part)) {
+      const there = () => !hiddenRoot(state.part)
+      await andWait(() => state.link.click(), 200)
+      if (!there()) {
         // The frame's address is one the browser will not follow a "#" link
         // on, so a page that waits for its address to change never hears of
         // the click. The address is changed in place and the page is told.
-        const before = win.location.href
-        win.history.replaceState(null, '', state.link.getAttribute('href'))
-        win.dispatchEvent(new win.HashChangeEvent('hashchange', { oldURL: before, newURL: win.location.href }))
-        win.dispatchEvent(new win.PopStateEvent('popstate', { state: null }))
-        await settle(60)
-        if (hiddenRoot(state.part)) await settle(200)
+        await andWait(() => {
+          const before = win.location.href
+          win.history.replaceState(null, '', state.link.getAttribute('href'))
+          win.dispatchEvent(new win.HashChangeEvent('hashchange', { oldURL: before, newURL: win.location.href }))
+          win.dispatchEvent(new win.PopStateEvent('popstate', { state: null }))
+        }, 260)
       }
       if (hiddenRoot(state.part)) return reply(null, 'still hidden')
       await Promise.race([doc.fonts?.ready || Promise.resolve(), settle(1000)])
@@ -2193,22 +2386,29 @@ function readPage(token, frameWindow) {
   return new Promise((resolve) => win.addEventListener('load', () => resolve(read())))
 }
 
-// The document with the reader written into it, after everything of its own.
+// The document with the reader written into it, after everything of its own, and
+// the count of its work (watchWork) before: at its start, but for its doctype, which
+// has to stay the first thing in it. The count leaves the page no script to find
+// that is not its own.
 function withReader(html, token) {
-  const tag = `<script>(${readPage.toString()})(${JSON.stringify(token)})</script>`
-  const source = String(html || '')
+  const page = String(html || '')
+  const reader = `<script>(${readPage.toString()})(${JSON.stringify(token)})</script>`
+  const counts = `<script>(${watchWork.toString()})(window);document.currentScript.remove()</script>`
+  const start = /^(?:\s|<!--(?:(?!-->)[^])*-->|<\?[^>]*>)*<!doctype[^>]*>/i.exec(page)?.[0].length || 0
   // Match in the original text: lowercasing can expand a character (e.g. İ).
-  let end = -1
-  for (const match of source.matchAll(/<\/body\s*>/gi)) end = match.index
-  return end >= 0 ? `${source.slice(0, end)}${tag}${source.slice(end)}` : `${source}${tag}`
+  let end = page.length
+  for (const match of page.matchAll(/<\/body\s*>/gi)) if (match.index >= start) end = match.index
+  return page.slice(0, start) + counts + page.slice(start, end) + reader + page.slice(end)
 }
 
 const FRAME_CSS = (width, height) => [
   // In the window but not to be seen: a browser does not lay out a frame of
   // another origin that is off screen or hidden, and every box in it would
-  // read as empty.
+  // read as empty. Nor does it give one it draws nothing of (clear, or behind
+  // the editor) more than a frame a second, and what the page does with the
+  // next frame would come long after the press it is for.
   'position:fixed', 'left:0', 'top:0', `width:${width}px`, `height:${height}px`,
-  'opacity:0', 'z-index:-1', 'pointer-events:none', 'border:0',
+  'opacity:0.001', 'z-index:2147483647', 'pointer-events:none', 'border:0',
 ].join(';')
 
 const laidOut = (data) => !!data && typeof data === 'object' && data.root?.rect?.w >= 50
@@ -2248,9 +2448,8 @@ function readWithScripts(html, { width, height, timeout, onProgress }) {
         const asked = Number(event.data.width)
         if (Number.isFinite(asked) && asked >= 200 && asked <= 4000) {
           frame.style.width = `${asked}px`
-          win.setTimeout(() => {
-            try { frame.contentWindow.postMessage({ type: 'pwb-page-width', token, width: asked }, '*') } catch { /* gone */ }
-          }, 30)
+          // The reader waits for the width itself, which comes in its own time.
+          frame.contentWindow.postMessage({ type: 'pwb-page-width', token, width: asked }, '*')
         }
         return
       }
