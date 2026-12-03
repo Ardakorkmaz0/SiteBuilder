@@ -163,3 +163,23 @@ test('a page is laid out by the rules its opening asks for, however it opens', a
   expect(await rules(`${'<!-- a note -->'.repeat(40)}<!doctype html>${'<!-- a note -->'.repeat(40)}`)).toBe('CSS1Compat, scripts: 1')
   expect(await rules('<!-- a note -->'.repeat(40))).toBe('BackCompat, scripts: 1')
 })
+
+test('a chart that a press draws anew is a chart still when it is read', async ({ page: tab }) => {
+  const { schema } = await convertFidelityPage(tab, page(
+    `const chart = document.querySelector('canvas')
+     const draw = () => { chart.width = 300; chart.height = 150; const pen = chart.getContext('2d'); pen.fillStyle = 'rgb(200, 30, 30)'; pen.fillRect(0, 0, 300, 75) }
+     draw()
+     document.querySelector('button').onclick = draw`,
+    '<canvas role="img" aria-label="Sales"></canvas><p><button type="button">Draw again</button></p>',
+  ))
+  const { src } = all(schema.pages[0].components).find((c) => c.type === 'image').props
+  const colors = await tab.evaluate(async (src) => {
+    const picture = new Image()
+    picture.src = src
+    await picture.decode()
+    const pen = Object.assign(document.createElement('canvas'), { width: 300, height: 150 }).getContext('2d')
+    pen.drawImage(picture, 0, 0, 300, 150)
+    return [40, 110].map((y) => [...pen.getImageData(150, y, 1, 1).data])
+  }, src)
+  expect(colors).toEqual([[200, 30, 30, 255], [0, 0, 0, 0]])
+})

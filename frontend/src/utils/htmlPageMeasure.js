@@ -1375,8 +1375,9 @@ function readPage(token, frameWindow) {
       if (record.type === 'attributes' && /^data-/.test(record.attributeName) && drawnIn.has(record.target)) continue
       // A chart a script drew is sized by the style it gave its <canvas>:
       // taken back, the drawing would stand at the size of its pixels. Its
+      // width and height wipe it when they are set, to what they are even. Its
       // other attributes ([hidden]) go back as any other's.
-      if (record.type === 'attributes' && record.target.tagName === 'CANVAS' && record.attributeName === 'style') continue
+      if (record.type === 'attributes' && record.target.tagName === 'CANVAS' && ['style', 'width', 'height'].includes(record.attributeName)) continue
       if (record.type === 'attributes') {
         if (record.oldValue === null) record.target.removeAttribute(record.attributeName)
         else record.target.setAttribute(record.attributeName, record.oldValue)
