@@ -57,7 +57,7 @@ describe('CodeProjectPage workspace wiring', () => {
     hydrateEditIframe(initial)
 
     fireEvent.click(screen.getByRole('tab', { name: 'Components' }))
-    fireEvent.click(screen.getByRole('button', { name: /Text band/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /Text band/i }))
     const swatch = (await screen.findAllByRole('button', { name: /Enter adds it at the end of the page/i }))[0]
     await act(async () => {
       fireEvent.keyDown(swatch, { key: 'Enter' })

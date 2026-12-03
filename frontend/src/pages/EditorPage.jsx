@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from 'react'
 import { flushSync } from 'react-dom'
-import { lazyChunk } from '../utils/lazyChunk.js'
+import { importWithRetry, isChunkLoadError, lazyChunk } from '../utils/lazyChunk.js'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   DndContext,
@@ -55,7 +55,6 @@ import {
   UploadIcon,
 } from '../components/icons.jsx'
 import Canvas from '../components/editor/Canvas.jsx'
-import CodeActivityOverlay from '../components/editor/CodeActivityOverlay.jsx'
 import { tourWasSeen } from '../utils/editorTour.js'
 import { applyHtmlPageSettings, readHtmlPageSettings } from '../utils/htmlPageSettings.js'
 import { publishedPagesFor } from '../utils/publishedPages.js'
@@ -71,8 +70,6 @@ import { useSessionRecovery } from '../components/editor/useSessionRecovery.js'
 import { useEditorSave } from '../components/editor/useEditorSave.js'
 import { readZoom, writeZoom } from '../components/editor/canvasZoom.js'
 import { dropCoordinates } from '../utils/dropCoordinates.js'
-import CanvasPreview from '../components/editor/CanvasPreview.jsx'
-import BrushControls from '../components/editor/BrushControls.jsx'
 import {
   BRUSH_TARGETS,
   BRUSH_BASIC_COLORS,
@@ -81,7 +78,6 @@ import {
   readBrushRecents,
 } from '../utils/brush.js'
 import PropertiesPanel from '../components/editor/PropertiesPanel.jsx'
-import HtmlElementPanel from '../components/editor/HtmlElementPanel.jsx'
 import { DEVICE_ICONS, MODE_ICONS } from '../components/editor/stageSwitchIcons.js'
 import SwitchLabel from '../components/editor/SwitchLabel.jsx'
 import ToolPalette from '../components/editor/ToolPalette.jsx'
@@ -93,17 +89,13 @@ import { pageFileName } from '../utils/pageFiles.js'
 import { DEVICES, isMobileDevice } from '../utils/htmlDevices.js'
 import { applyThemeToDocument } from '../utils/htmlTheme.js'
 import { replacePageColor } from '../utils/htmlPageColors.js'
-import { htmlFilesToDocument } from '../utils/htmlFiles.js'
 import { schemaToResponsiveHtml } from '../utils/responsiveHtml.js'
-import { measureHtmlPage } from '../utils/htmlPageMeasure.js'
-import { canvasPageFromMeasured } from '../utils/htmlToCanvas.js'
 import { safeFontFaces } from '../utils/fontFaces.js'
 import { pageHasShow, pageParts } from '../utils/pageShow.js'
 import { withoutBuilderShim } from '../utils/htmlRuntime.js'
 import { schemaToSingleHtml } from '../utils/schemaToFiles.js'
 import { componentDraftHtml, componentHtmlFiles, pendingComponentSourceDrafts } from '../utils/componentSourceDrafts.js'
 import { viewColorMode } from '../utils/colorMode.js'
-import { emptyHtmlDocument } from '../utils/htmlTemplates.js'
 import { apiError } from '../utils/errors.js'
 import { googleFontHrefForTheme } from '../utils/googleFonts.js'
 import { canvasFontFamily, hasOwnTheme } from '../utils/theme.js'
@@ -149,9 +141,22 @@ import { moveInRadioGroup } from '../ui/radioGroupKeys.js'
 import LiveVersionView from '../components/editor/LiveVersionView.jsx'
 import MobileEditorPreview from '../components/editor/MobileEditorPreview.jsx'
 
-// The panels and overlays below sit behind a toggle or modal and most editor
-// sessions never open them. Lazy-loading them keeps the initial editor chunk
-// smaller — code streams in only after the user opens that surface.
+// Non-component modules fetched on demand with the same retry-once contract as
+// lazyChunk, without reading `.default` (named-export modules have none).
+function lazyModule(factory) {
+  let pending = null
+  return () => {
+    pending ||= importWithRetry(factory).catch((error) => {
+      pending = null
+      throw error
+    })
+    return pending
+  }
+}
+
+// The panels and overlays below sit behind a toggle, secondary mode or modal
+// and most editor sessions never open them. Lazy-loading them keeps the initial
+// editor chunk smaller — code streams in only after the user opens that surface.
 const CodePanel = lazyChunk(() => import('../components/editor/CodePanel.jsx'))
 const TemplatePicker = lazyChunk(() => import('../components/editor/TemplatePicker.jsx'))
 const HistoryPanel = lazyChunk(() => import('../components/editor/HistoryPanel.jsx'))
@@ -164,6 +169,17 @@ const ElementSpotlight = lazyChunk(() => import('../components/editor/ElementSpo
 const ComponentSpotlight = lazyChunk(() => import('../components/editor/ComponentSpotlight.jsx'))
 const ShortcutsHelp = lazyChunk(() => import('../components/editor/ShortcutsHelp.jsx'))
 const EditorTour = lazyChunk(() => import('../components/editor/EditorTour.jsx'))
+const CanvasPreview = lazyChunk(() => import('../components/editor/CanvasPreview.jsx'))
+const HtmlElementPanel = lazyChunk(() => import('../components/editor/HtmlElementPanel.jsx'))
+const CodeActivityOverlay = lazyChunk(() => import('../components/editor/CodeActivityOverlay.jsx'))
+const BrushControls = lazyChunk(() => import('../components/editor/BrushControls.jsx'))
+
+// Turning an HTML page into canvas blocks, importing multi-file HTML bundles,
+// and creating starter HTML documents are only needed on demand.
+const loadHtmlPageMeasure = lazyModule(() => import('../utils/htmlPageMeasure.js'))
+const loadHtmlToCanvas = lazyModule(() => import('../utils/htmlToCanvas.js'))
+const loadHtmlFiles = lazyModule(() => import('../utils/htmlFiles.js'))
+const loadHtmlTemplates = lazyModule(() => import('../utils/htmlTemplates.js'))
 
 // The viewport the editor reopens on: simply the last one the user switched to.
 const LAST_VIEWPORT_KEY = 'pwb_default_editor_viewport'
@@ -2518,6 +2534,10 @@ function SiteEditor() {
     setConvertingToCanvas(true)
     setConvertNote(t('Reading the page…'))
     try {
+      const [{ measureHtmlPage }, { canvasPageFromMeasured }] = await Promise.all([
+        loadHtmlPageMeasure(),
+        loadHtmlToCanvas(),
+      ])
       const measured = await measureHtmlPage(html, {
         // A long page with many formulas takes a while to read and draw.
         timeout: 180000,
@@ -2577,6 +2597,11 @@ function SiteEditor() {
       setHtmlSelection(null)
       // Converted from the file list: the page that changed is the one shown.
       if (pageId !== useEditorStore.getState().currentPageId) useEditorStore.getState().selectPage(pageId)
+    } catch (err) {
+      // The reader is fetched on first use; a tab older than the last deploy
+      // or a dropped connection cannot get it.
+      if (!isChunkLoadError(err)) throw err
+      setError(t('The page reader could not be loaded, so nothing was changed. Reload the page and try again.'))
     } finally {
       setConvertingToCanvas(false)
       setConvertNote('')
@@ -2603,7 +2628,7 @@ function SiteEditor() {
   // theme's colors and fonts ready for what gets added. The full starter site
   // is a template and lives in the template picker.
   // No confirm for an EMPTY page — there is nothing to lose there.
-  function startBlankHtml() {
+  async function startBlankHtml() {
     if (
       siteHtml.trim() &&
       !window.confirm(
@@ -2611,9 +2636,15 @@ function SiteEditor() {
       )
     )
       return
-    const state = useEditorStore.getState()
-    const page = state.schema.pages.find((p) => p.id === currentPageId)
-    applyHtmlPage(currentPageId, emptyHtmlDocument(title || 'My Site', state.schema.theme, page?.language), { reseedWorkspace: true })
+    try {
+      const { emptyHtmlDocument } = await loadHtmlTemplates()
+      const state = useEditorStore.getState()
+      const page = state.schema.pages.find((p) => p.id === currentPageId)
+      applyHtmlPage(currentPageId, emptyHtmlDocument(title || 'My Site', state.schema.theme, page?.language), { reseedWorkspace: true })
+    } catch (err) {
+      if (!isChunkLoadError(err)) throw err
+      setError(t('The page reader could not be loaded, so nothing was changed. Reload the page and try again.'))
+    }
   }
 
   // Apply the AI wizard's generated site: the active page becomes an HTML
@@ -2692,6 +2723,7 @@ function SiteEditor() {
         // Keep the HTML exactly as-is (with its JavaScript). This page becomes
         // an HTML page: viewed/edited in the embedded workspace and published
         // inside a sandboxed iframe so its JS runs.
+        const { htmlFilesToDocument } = await loadHtmlFiles()
         const nextHtml = await htmlFilesToDocument(files)
         applyHtmlPage(currentPageId, nextHtml, { reseedWorkspace: true })
         return 'html'
@@ -3503,20 +3535,22 @@ function SiteEditor() {
                   </div>
                   <div className="min-h-0 flex-1 overflow-hidden">
                     {htmlSelection ? (
-                      <HtmlElementPanel
-                        info={htmlSelection}
-                        viewport={isMobileDevice(htmlDevice) ? 'mobile' : 'pc'}
-                        pages={storePages}
-                        onChange={(patch) => workspaceRef.current?.updateSelectedElement?.(patch)}
-                        onSelectParent={() => workspaceRef.current?.selectParent?.()}
-                        onDuplicate={() => workspaceRef.current?.duplicateSelected?.()}
-                        onMoveUp={() => workspaceRef.current?.moveSelected?.('up')}
-                        onMoveDown={() => workspaceRef.current?.moveSelected?.('down')}
-                        onDelete={() => workspaceRef.current?.deleteSelected?.()}
-                        onResetMobile={() => workspaceRef.current?.resetSelectedMobileStyles?.()}
-                        onMotionChange={(patch) => workspaceRef.current?.applyMotionToSelected?.(patch)}
-                        onClose={() => workspaceRef.current?.clearSelection?.()}
-                      />
+                      <Suspense fallback={null}>
+                        <HtmlElementPanel
+                          info={htmlSelection}
+                          viewport={isMobileDevice(htmlDevice) ? 'mobile' : 'pc'}
+                          pages={storePages}
+                          onChange={(patch) => workspaceRef.current?.updateSelectedElement?.(patch)}
+                          onSelectParent={() => workspaceRef.current?.selectParent?.()}
+                          onDuplicate={() => workspaceRef.current?.duplicateSelected?.()}
+                          onMoveUp={() => workspaceRef.current?.moveSelected?.('up')}
+                          onMoveDown={() => workspaceRef.current?.moveSelected?.('down')}
+                          onDelete={() => workspaceRef.current?.deleteSelected?.()}
+                          onResetMobile={() => workspaceRef.current?.resetSelectedMobileStyles?.()}
+                          onMotionChange={(patch) => workspaceRef.current?.applyMotionToSelected?.(patch)}
+                          onClose={() => workspaceRef.current?.clearSelection?.()}
+                        />
+                      </Suspense>
                     ) : (
                       <PropertiesPanel
                         htmlMode
@@ -3791,13 +3825,15 @@ function SiteEditor() {
                   </span>
                 </div>
                 {canvasMode === 'edit' && brushMode && (
-                  <BrushControls
-                    brushColor={brushColor}
-                    brushTarget={brushTarget}
-                    recentColors={recentBrushColors}
-                    onColor={chooseBrushColor}
-                    onTarget={setBrushTarget}
-                  />
+                  <Suspense fallback={null}>
+                    <BrushControls
+                      brushColor={brushColor}
+                      brushTarget={brushTarget}
+                      recentColors={recentBrushColors}
+                      onColor={chooseBrushColor}
+                      onTarget={setBrushTarget}
+                    />
+                  </Suspense>
                 )}
                 {/* Tap-to-place guidance banner (component mode). */}
                 {canvasMode === 'edit' && pendingPlace && (
@@ -3859,36 +3895,38 @@ function SiteEditor() {
                     onSpotlight={(id) => setSpotlightComponentId((current) => toggleSpotlightTarget(current, id))}
                   />
                 ) : canvasMode === 'view' || fullscreen ? (
-                  <CanvasPreview
-                    // viewNonce is part of the key so every switch into View
-                    // rebuilds the preview from scratch — that is what replays
-                    // the scroll-reveal animations, which only run once per
-                    // document.
-                    key={`${currentPage.id}-${viewport}-${componentViewNeedsIframe ? 'iframe' : 'renderer'}-${viewNonce}`}
-                    page={currentPage}
-                    viewport={viewport}
-                    width={curW}
-                    fold={curFold}
-                    background={
-                      viewport === 'mobile'
-                        ? currentPage.backgroundMobile || currentPage.background || '#ffffff'
-                        : currentPage.background || '#ffffff'
-                    }
-                    iframeHtml={componentViewHtml}
-                    colorMode={componentColorMode}
-                    title={`${currentPage.name || 'Page'} preview`}
-                    browserFrame={browserFrameEnabled}
-                    laptopFrame={laptopFrameEnabled}
-                    browserSiteTitle={title}
-                    browserFavicon={siteOptions?.seo?.favicon || siteOptions?.favicon || ''}
-                    browserAddress={currentPage.canonicalUrl || customDomain || `${slug || 'preview'}.sitebuilder.local`}
-                    browserPages={storePages}
-                    browserCurrentPageId={currentPageId}
-                    onBrowserPageSelect={switchToPage}
-                    onBrowserPageEdit={editBrowserPage}
-                    onBrowserFaviconEdit={editBrowserFavicon}
-                    onBrowserAddressChange={changeBrowserAddress}
-                  />
+                  <Suspense fallback={<PanelFallback />}>
+                    <CanvasPreview
+                      // viewNonce is part of the key so every switch into View
+                      // rebuilds the preview from scratch — that is what replays
+                      // the scroll-reveal animations, which only run once per
+                      // document.
+                      key={`${currentPage.id}-${viewport}-${componentViewNeedsIframe ? 'iframe' : 'renderer'}-${viewNonce}`}
+                      page={currentPage}
+                      viewport={viewport}
+                      width={curW}
+                      fold={curFold}
+                      background={
+                        viewport === 'mobile'
+                          ? currentPage.backgroundMobile || currentPage.background || '#ffffff'
+                          : currentPage.background || '#ffffff'
+                      }
+                      iframeHtml={componentViewHtml}
+                      colorMode={componentColorMode}
+                      title={`${currentPage.name || 'Page'} preview`}
+                      browserFrame={browserFrameEnabled}
+                      laptopFrame={laptopFrameEnabled}
+                      browserSiteTitle={title}
+                      browserFavicon={siteOptions?.seo?.favicon || siteOptions?.favicon || ''}
+                      browserAddress={currentPage.canonicalUrl || customDomain || `${slug || 'preview'}.sitebuilder.local`}
+                      browserPages={storePages}
+                      browserCurrentPageId={currentPageId}
+                      onBrowserPageSelect={switchToPage}
+                      onBrowserPageEdit={editBrowserPage}
+                      onBrowserFaviconEdit={editBrowserFavicon}
+                      onBrowserAddressChange={changeBrowserAddress}
+                    />
+                  </Suspense>
                 ) : (
                   <div className="studio-panel min-h-0 flex-1">
                     <Suspense fallback={<PanelFallback />}>
@@ -3920,12 +3958,14 @@ function SiteEditor() {
                     the canvas. Off in Source mode, where the file is already
                     on screen. */}
                 {liveCodeEnabled && canvasMode !== 'source' && !spotlightComponentId && (
-                  <CodeActivityOverlay
-                    pageId={currentPageId}
-                    title={title}
-                    holdMs={liveCodeHold}
-                    onOpenSource={openLiveCodeSource}
-                  />
+                  <Suspense fallback={null}>
+                    <CodeActivityOverlay
+                      pageId={currentPageId}
+                      title={title}
+                      holdMs={liveCodeHold}
+                      onOpenSource={openLiveCodeSource}
+                    />
+                  </Suspense>
                 )}
               </div>
               {!aiWorkspaceOpen && canvasMode !== 'source' && <RailSlot

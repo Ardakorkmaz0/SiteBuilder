@@ -63,7 +63,7 @@ async function openEditor() {
 }
 
 async function openFlyout(type, row) {
-  fireEvent.pointerEnter(screen.getByRole('button', { name: row }))
+  fireEvent.pointerEnter(await screen.findByRole('button', { name: row }))
   await waitFor(() => expect(document.querySelector(`[data-palette-flyout="${type}"]`)).not.toBeNull())
 }
 

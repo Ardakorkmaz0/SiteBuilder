@@ -1,9 +1,12 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { DndContext } from '@dnd-kit/core'
 import LanguageProvider from '../../i18n/LanguageProvider.jsx'
 import Sidebar from './Sidebar.jsx'
 import { useEditorStore } from '../../store/editorStore.js'
+
+// The palette and the motion panel load on demand; these tests draw them at once.
+beforeAll(() => Sidebar.preload())
 
 describe('Sidebar regressions', () => {
   beforeEach(() => {

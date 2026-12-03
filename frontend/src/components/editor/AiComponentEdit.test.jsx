@@ -1,7 +1,7 @@
 // Pending or in-flight AI patches belong strictly to the component that
 // requested them. Switching selection to another component must clear stale
 // pending edits so accepting cannot overwrite the newly selected block.
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 const aiEditComponent = vi.fn()
@@ -24,6 +24,8 @@ import AiComponentEdit from './AiComponentEdit.jsx'
 import PropertiesPanel from './PropertiesPanel.jsx'
 import LanguageProvider from '../../i18n/LanguageProvider.jsx'
 import UiThemeProvider from '../../ui/UiThemeProvider.jsx'
+
+beforeAll(() => AiComponentEdit.preload())
 import { useEditorStore } from '../../store/editorStore.js'
 
 const BLOCK_A = {

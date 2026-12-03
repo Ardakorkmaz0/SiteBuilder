@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { DndContext } from '@dnd-kit/core'
@@ -6,6 +6,9 @@ import LanguageProvider from '../../i18n/LanguageProvider.jsx'
 import Sidebar from './Sidebar.jsx'
 import { paletteItems } from '../registry.jsx'
 import { HTML_VARIANTS } from '../../utils/htmlVariants.js'
+
+// The palette and the motion panel load on demand; these tests draw them at once.
+beforeAll(() => Sidebar.preload())
 
 function renderSidebar(props = {}) {
   return render(

@@ -5,7 +5,7 @@ import {
   isCssColor,
   isGradientStop,
   patchedGradient,
-} from '../../utils/htmlElementEdit.js'
+} from '../../utils/cssStyleHelpers.js'
 import { FONT_OPTIONS } from '../../utils/theme.js'
 
 export const WEIGHT_OPTIONS = [

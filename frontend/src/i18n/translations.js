@@ -993,6 +993,7 @@ const BASE_TURKISH_TRANSLATIONS = {
   'Loading your themes…': 'Temalarınız yükleniyor…',
   'Save the colors and fonts above as your own theme, then use it on any of your sites.': 'Yukarıdaki renk ve yazı tiplerini kendi temanız olarak kaydedin, sonra istediğiniz sitenizde kullanın.',
   'Your saved themes could not be loaded.': 'Kayıtlı temalarınız yüklenemedi.',
+  'The page reader could not be loaded, so nothing was changed. Reload the page and try again.': 'Sayfa okuyucusu yüklenemedi, bu yüzden hiçbir şey değişmedi. Sayfayı yenileyip yeniden deneyin.',
   'The theme could not be saved.': 'Tema kaydedilemedi.',
   'Delete the "{name}" theme': '"{name}" temasını sil',
   'You have {count} saved themes, the most there can be. Delete one to save another.': '{count} kayıtlı temanız var, bu en fazla sayı. Yenisini kaydetmek için birini silin.',

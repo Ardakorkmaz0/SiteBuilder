@@ -1,8 +1,30 @@
 import { useEffect, useRef, useState } from 'react'
-import { aiEditComponent } from '../../utils/aiAssistant.js'
 import { useLanguage } from '../../i18n/useLanguage.js'
 import { aiErrorText } from '../../utils/aiErrorText.js'
+import { importWithRetry } from '../../utils/lazyChunk.js'
 import { SparklesIcon } from '../icons.jsx'
+
+// The AI helpers are large and most sessions never ask; they load when the
+// prompt box opens or a request is sent, via lazyChunk's retry helper.
+let aiAssistantModule = null
+let aiAssistantPromise = null
+
+function loadAiAssistant() {
+  if (aiAssistantModule) return Promise.resolve(aiAssistantModule)
+  aiAssistantPromise ||= importWithRetry(() => import('../../utils/aiAssistant.js')).then(
+    (mod) => {
+      aiAssistantModule = mod
+      return mod
+    },
+    (err) => {
+      aiAssistantPromise = null
+      throw err
+    },
+  )
+  return aiAssistantPromise
+}
+
+const preloadAi = () => { loadAiAssistant().catch(() => {}) }
 
 // ✨ Ask-AI affordance for the SELECTED component. Type a prompt ("make it a
 // rounded red CTA", "rewrite this punchier") and the AI returns a patch that's
@@ -37,6 +59,9 @@ export default function AiComponentEdit({ component, onApply }) {
     componentIdRef.current = component?.id
   }, [component?.id])
 
+  // The box is drawn only after the user opens it, so the helpers are wanted.
+  useEffect(preloadAi, [])
+
   const ask = async (text) => {
     const instruction = (text ?? prompt).trim()
     const targetId = component?.id
@@ -45,6 +70,7 @@ export default function AiComponentEdit({ component, onApply }) {
     setError('')
     setDone(false)
     try {
+      const { aiEditComponent } = aiAssistantModule || await loadAiAssistant()
       const { styles, props } = await aiEditComponent(component, instruction)
       if (targetId !== componentIdRef.current) return
       if (!Object.keys(styles).length && !Object.keys(props).length) {
@@ -149,3 +175,5 @@ export default function AiComponentEdit({ component, onApply }) {
     </div>
   )
 }
+
+AiComponentEdit.preload = loadAiAssistant

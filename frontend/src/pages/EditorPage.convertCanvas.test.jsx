@@ -196,4 +196,35 @@ describe('EditorPage convertHtmlToCanvas integration', () => {
     expect(window.confirm).not.toHaveBeenCalled()
     expect(screen.getByTitle('site').getAttribute('srcdoc')).toContain('Added while reading')
   }, 30000)
+
+  // The reader and the converter are fetched on first use. A tab opened
+  // before a deploy asks for files that are gone; the browser rejects with a
+  // chunk-load error, which must reach the user instead of vanishing.
+  it('says the page reader could not be loaded and leaves the page as HTML', async () => {
+    measureMock.handler = vi.fn(async () => {
+      throw new TypeError('Failed to fetch dynamically imported module: /assets/htmlPageMeasure-old.js')
+    })
+
+    render(
+      <UiThemeProvider>
+        <LanguageProvider>
+          <MemoryRouter initialEntries={['/editor/1']}>
+            <Routes>
+              <Route path="/editor/:id" element={<EditorPage />} />
+            </Routes>
+          </MemoryRouter>
+        </LanguageProvider>
+      </UiThemeProvider>,
+    )
+
+    await screen.findByTitle('site', {}, { timeout: 15000 })
+    fireEvent.contextMenu(await screen.findByText('index.html'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Convert to canvas blocks' }))
+
+    expect(await screen.findByText('The page reader could not be loaded, so nothing was changed. Reload the page and try again.')).toBeInTheDocument()
+    const home = useEditorStore.getState().schema.pages.find((p) => p.id === 'home')
+    expect(home.mode).toBe('html')
+    expect(home.components).toEqual([])
+    expect(window.confirm).not.toHaveBeenCalled()
+  }, 30000)
 })
