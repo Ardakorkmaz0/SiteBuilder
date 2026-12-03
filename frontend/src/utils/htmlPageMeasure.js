@@ -1448,7 +1448,8 @@ function readPage(token, frameWindow) {
     // others, and leaves out those of the other chapters, most of a long page's.
     const learnable = (el) => !el.hasAttribute(DO_ATTR) && !el.hasAttribute(SWITCH_ATTR) && !el.closest('a[href]')
       && !holdsState(el) && !el.closest('[data-lab], .timer') && !el.classList?.contains('p-zoom')
-    const pressableNow = (el) => !el.disabled && (el.checkVisibility ? el.checkVisibility({ visibilityProperty: true }) : el.getClientRects().length > 0)
+    const onScreen = (el) => (el.checkVisibility ? el.checkVisibility({ visibilityProperty: true }) : el.getClientRects().length > 0)
+    const pressableNow = (el) => !el.disabled && onScreen(el)
     const pressable = (el) => learnable(el) && pressableNow(el)
     // They are looked for again only when elements were put in or taken out.
     let known = null
@@ -1464,12 +1465,13 @@ function readPage(token, frameWindow) {
     // in whatever state the last button pressed left it.
     watch.observe(doc.documentElement, WATCH_ALL)
     const flush = () => { note(watch.takeRecords()) }
-    const buttons = () => {
+    const allButtons = () => {
       flush()
       if (knownAt !== drawn) known = [...doc.body.querySelectorAll('button, summary, [role="button"]')].filter(learnable)
       knownAt = drawn
-      return known.filter(pressableNow)
+      return known
     }
+    const buttons = () => allButtons().filter(pressableNow)
     // Back to how the page stood when it opened.
     const backTo = (mark) => {
       flush()
@@ -1621,7 +1623,11 @@ function readPage(token, frameWindow) {
       brings.set(button, first.shown)
       presses += 1
       const second = pressable(button) || button.tagName === 'SUMMARY' ? await press(button) : { shown: [], hidden: [] }
-      if (same(second.shown, first.hidden) && same(second.hidden, first.shown)) {
+      // Closed again: each on its own, or with a box around it (the first step, which
+      // the page leaves open in the box it hides).
+      const closed = same(second.hidden, first.shown)
+        || (first.shown.length > 0 && first.shown.every((el) => second.hidden.some((box) => box.contains(el))))
+      if (closed && same(second.shown, first.hidden)) {
         plan.set(button, [{ do: 'toggle', units: [...first.shown, ...first.hidden] }])
       } else if (first.shown.length && !first.hidden.length && second.shown.length && !second.hidden.length && !second.shown.some((el) => first.shown.includes(el))) {
         const steps = [first.shown, second.shown]
@@ -1732,6 +1738,12 @@ function readPage(token, frameWindow) {
         idle.push(button)
         return
       }
+      // A switch has closed again what it opened. The buttons inside are learnt with it
+      // open, and it is left closed: a page may keep count of how often it was pressed.
+      const parts = brings.get(button)
+      const shut = parts.length > 0 && !parts.some(onScreen) && pressable(button)
+        && allButtons().some((next) => !tried.has(next) && parts.some((part) => part.contains(next)))
+      if (shut) await press(button, true)
       flush()
       const afterLearn = log.length
       // Buttons that came into view or became pressable through it, and
@@ -1744,6 +1756,10 @@ function readPage(token, frameWindow) {
           if (!pressable(next)) backTo(afterLearn)
           await visit(next)
         }
+      }
+      if (shut) {
+        backTo(afterLearn)
+        await press(button, true)
       }
     }
     flush()

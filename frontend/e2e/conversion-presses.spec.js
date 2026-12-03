@@ -100,6 +100,54 @@ test('a button that another one writes into the page is learnt too', async ({ pa
   expect(own).not.toBe(box)
 })
 
+// What each button does, with the parts it does it to by their first words.
+const doings = ({ pages: [{ components }] }) => {
+  const blocks = all(components)
+  const words = (c) => [c.props.text, ...(c.children || []).map(words)].filter(Boolean)[0]
+  const keyed = new Map(blocks.toReversed().flatMap((c) => (c.props.shownBy || []).slice(0, 1).map((key) => [key, words(c)])))
+  return Object.fromEntries(blocks.filter((c) => c.type === 'button').map((c) => [c.props.text,
+    (c.props.onClick || []).map((action) => `${action.do} ${action.keys.map((key) => keyed.get(key)).join(', ')}`)]))
+}
+
+test('the buttons inside a part that a switch opens and closes are learnt', async ({ page: tab }) => {
+  const steps = `<button type="button" id="open">Solution</button>
+    <div id="work" hidden><p>It goes like this</p><p class="step" hidden>Read it</p><p class="step" hidden>Draw it</p><p class="step" hidden>Solve it</p><button type="button" id="next">Next</button></div>`
+  const draw = `const at = (id) => document.getElementById(id)
+    let step = 0
+    const draw = () => document.querySelectorAll('.step').forEach((part, i) => { part.hidden = i > step })
+    at('next').onclick = () => { step = Math.min(2, step + 1); draw() }`
+  // The steps are drawn once, or each time the switch is pressed.
+  for (const how of ['draw(); const turn = () => {}', 'const turn = () => { step = 0; draw() }']) {
+    const { schema } = await convertFidelityPage(tab, page(`${draw}; ${how}
+      at('open').onclick = () => { at('work').hidden = !at('work').hidden; turn() }`, steps))
+    const does = doings(schema)
+    expect(does.Solution.map((action) => action.split(' ')[0]), how).toEqual(['toggle'])
+    expect(does.Next, how).toEqual(['next Draw it, Solve it'])
+  }
+
+  // A page that keeps count of what is open itself: looking inside leaves it right.
+  const { schema } = await convertFidelityPage(tab, page(
+    `const at = (id) => document.getElementById(id)
+     let open = false
+     at('first').onclick = () => { open = !open; at('a').hidden = !open }
+     at('second').onclick = () => { at('b').hidden = false; at('a').hidden = true }
+     at('more').onclick = () => { at('rest').hidden = false }`,
+    `<button type="button" id="first">First</button><div id="a" hidden><p>One</p><button type="button" id="more">More</button><p id="rest" hidden>And a half</p></div>
+     <button type="button" id="second">Second</button><div id="b" hidden><p>Two</p></div>`,
+  ))
+  expect(doings(schema)).toEqual({ First: ['toggle One'], More: ['show And a half'], Second: ['show Two', 'hide One'] })
+})
+
+test('a button that hides something else the second time is no switch', async ({ page: tab }) => {
+  const { schema } = await convertFidelityPage(tab, page(
+    `const at = (id) => document.getElementById(id)
+     let asked = 0
+     at('ask').onclick = () => { asked += 1; if (asked === 1) at('answer').hidden = false; else at('tip').hidden = true }`,
+    '<p id="tip">Think first</p><button type="button" id="ask">Ask</button><p id="answer" hidden>Forty-two</p>',
+  ))
+  expect(doings(schema)).toEqual({ Ask: ['show Forty-two'] })
+})
+
 test('a page with hundreds of answers that show nothing is read without waiting on each', async ({ page: tab }) => {
   const started = Date.now()
   const { schema } = await convertFidelityPage(tab, page(
