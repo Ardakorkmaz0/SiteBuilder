@@ -829,31 +829,3 @@ class SharedComponentReport(models.Model):
 
     def __str__(self):
         return f'{self.get_reason_display()} → {self.component_id}'
-
-
-class PollBallot(models.Model):
-    """One student's ballot in an unlisted course poll (builder/polls.py).
-
-    The page that collects it is copied into the web root by hand; the poll's
-    shape is declared in polls.POLLS. Names and student numbers are for the
-    owner alone: Django's admin lists them, the public summary only counts.
-    """
-
-    poll = models.SlugField(max_length=40)
-    student_number = models.CharField(max_length=16)
-    first_name = models.CharField(max_length=60)
-    last_name = models.CharField(max_length=60)
-    # One [vote, command] pair per candidate, in the page's order. vote: 0 none,
-    # 1 yes, 2 maybe, 3 no. command is null unless the vote is yes or maybe.
-    choices = models.JSONField(default=list)
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        ordering = ['-updated_at']
-        constraints = [
-            models.UniqueConstraint(fields=['poll', 'student_number'], name='poll_ballot_one_per_student'),
-        ]
-
-    def __str__(self):
-        return f'{self.poll}: {self.student_number}'
