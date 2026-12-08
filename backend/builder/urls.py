@@ -14,6 +14,7 @@ from .admin_api import (
     AdminSiteListView,
     AdminSystemView,
 )
+from .polls import PollBallotView, PollSummaryView
 from .views import (
     ReportSharedComponentView,
     ShareComponentView,
@@ -103,6 +104,8 @@ urlpatterns = [
     path('public/sites/<slug:slug>/view/', SiteViewCountView.as_view(), name='public-site-view'),
     path('public/sites/<slug:slug>/submit/', PublicFormSubmissionView.as_view(), name='public-site-submit'),
     path('public/reviews/<uuid:token>/', PublicReviewView.as_view(), name='public-review'),
+    path('public/polls/<slug:slug>/ballot/', PollBallotView.as_view(), name='poll-ballot'),
+    path('public/polls/<slug:slug>/summary/', PollSummaryView.as_view(), name='poll-summary'),
     path('ai/local/status/', LocalAiStatusView.as_view(), name='local-ai-status'),
     path('ai/local/proxy/', LocalAiProxyView.as_view(), name='local-ai-proxy'),
     path('ai/nvidia/chat/', NvidiaChatRelayView.as_view(), name='nvidia-ai-chat'),

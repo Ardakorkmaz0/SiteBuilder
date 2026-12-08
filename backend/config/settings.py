@@ -286,6 +286,9 @@ REST_FRAMEWORK = {
         'share': os.getenv('DJANGO_THROTTLE_SHARE', '20/hour'),
         # A visitor's per-site inbox budget, shared by every form entry URL.
         'public_form': os.getenv('DJANGO_THROTTLE_PUBLIC_FORM', '10/min'),
+        # Ballots of an unlisted course poll (builder/polls.py). A class votes
+        # from one school address within minutes, so wider than an inbox.
+        'poll': os.getenv('DJANGO_THROTTLE_POLL', '60/min'),
         'domain_verify': os.getenv('DJANGO_THROTTLE_DOMAIN_VERIFY', '10/min'),
         # "Continue without signing in" is the front door, and it used to
         # share the credential budget above. On one shared address — a
