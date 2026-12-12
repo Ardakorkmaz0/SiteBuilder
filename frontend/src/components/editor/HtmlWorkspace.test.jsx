@@ -297,6 +297,54 @@ describe('editing a page whose styles come from a script', () => {
     )
   }
 
+  it('asks a changed View for its current state before replacing the frame with Edit', () => {
+    render(mount(PAGE))
+    reportLiveState(PAGE)
+    const source = screen.getByTitle('site').contentWindow
+    const ask = vi.spyOn(source, 'postMessage')
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', { source, data: { type: 'pwb-live-changed' } }))
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    expect(ask).toHaveBeenCalledWith({ type: 'pwb-read-state' }, '*')
+    expect(screen.getByTitle('site').contentWindow).toBe(source)
+    reportLiveState(PAGE.replace('<body>', '<body class="menu-open">'))
+    const doc = screen.getByTitle('site').getAttribute('srcdoc')
+    expect(doc).toContain('menu-open')
+    expect(doc).toContain(BUILT_CSS)
+  })
+
+  it('cancels a pending reading when the user chooses to stay in View', () => {
+    render(mount(PAGE))
+    reportLiveState(PAGE)
+    const source = screen.getByTitle('site').contentWindow
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', { source, data: { type: 'pwb-live-changed' } }))
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    fireEvent.click(screen.getByRole('button', { name: 'View' }))
+    reportLiveState(PAGE)
+    expect(screen.getByTitle('site').contentWindow).toBe(source)
+  })
+
+  it('falls back to the last reading if the preview stops responding', async () => {
+    render(mount(PAGE))
+    reportLiveState(PAGE)
+    const source = screen.getByTitle('site').contentWindow
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', { source, data: { type: 'pwb-live-changed' } }))
+    })
+    vi.useFakeTimers()
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+      await act(async () => { await vi.advanceTimersByTimeAsync(250) })
+      expect(screen.getByTitle('site')).toHaveAttribute('sandbox', 'allow-same-origin')
+      expect(screen.getByTitle('site').getAttribute('srcdoc')).toContain(BUILT_CSS)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('does not reload the edit surface when an edit is committed', () => {
     const { rerender } = render(mount(PAGE))
     reportLiveState(PAGE) // View measured the page and its script-built CSS

@@ -59,6 +59,9 @@ beforeEach(() => {
   localStorage.clear()
   localStorage.setItem('pwb_language', 'en')
   localStorage.setItem('pwb_autosave_on_1', '0')
+  // These shortcuts belong to the editor. The first-visit tour would
+  // otherwise take the keyboard halfway through a slower test.
+  localStorage.setItem('pwb_editor_tour_v1', '1')
   globalThis.ResizeObserver = class { observe() {} disconnect() {} }
   vi.spyOn(window, 'confirm').mockReturnValue(true)
   server = {
@@ -307,7 +310,7 @@ describe('Ctrl+Z after going live', () => {
 
   it('undoes a page edit made after it first, and the send after that', async () => {
     await sent()
-    useEditorStore.getState().renamePage('team', 'Crew')
+    act(() => { useEditorStore.getState().renamePage('team', 'Crew') })
     await screen.findByRole('button', { name: 'crew.html' }, SLOW)
 
     ctrlZ()
@@ -320,7 +323,7 @@ describe('Ctrl+Z after going live', () => {
 
   it('undoes the send before a page edit made earlier', async () => {
     await openEditor()
-    useEditorStore.getState().renamePage('team', 'Crew')
+    act(() => { useEditorStore.getState().renamePage('team', 'Crew') })
     await screen.findByRole('button', { name: 'crew.html' }, SLOW)
     pick('about.html', 'Go live')
     await waitFor(() => expect(state('about.html')).toBe('live'), SLOW)
@@ -347,7 +350,7 @@ describe('Ctrl+Z after going live', () => {
     await sent()
     ctrlZ()
     await waitFor(() => expect(state('about.html')).toBe('older'), SLOW)
-    useEditorStore.getState().renamePage('team', 'Crew')
+    act(() => { useEditorStore.getState().renamePage('team', 'Crew') })
     await screen.findByRole('button', { name: 'crew.html' }, SLOW)
 
     ctrlZ(true)

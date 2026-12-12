@@ -109,6 +109,48 @@ const doings = ({ pages: [{ components }] }) => {
     (c.props.onClick || []).map((action) => `${action.do} ${action.keys.map((key) => keyed.get(key)).join(', ')}`)]))
 }
 
+test('a delayed second part belongs to the first button, even after an immediate change', async ({ page: tab }) => {
+  const { schema } = await convertFidelityPage(tab, page(
+    `const at = (id) => document.getElementById(id)
+     at('first').addEventListener('click', () => {
+       at('a').hidden = false
+       setTimeout(() => { at('b').hidden = false }, 120)
+     }, { once: true })
+     at('second').onclick = () => setTimeout(() => {}, 250)`,
+    '<button id="first">First</button><p hidden id="a">Part A</p><p hidden id="b">Part B</p><button id="second">Second</button>',
+  ))
+  expect(doings(schema)).toEqual({ First: ['show Part A, Part B'], Second: [] })
+})
+
+test('a CSS animation ending can reveal the part belonging to a button', async ({ page: tab }) => {
+  const { schema } = await convertFidelityPage(tab, page(
+    `const probe = document.getElementById('probe')
+     document.querySelector('button').onclick = () => {
+       probe.addEventListener('animationend', () => { document.querySelector('p').hidden = false }, { once: true })
+       probe.className = 'go'
+     }`,
+    '<button>First</button><p hidden>Explanation</p><div id="probe">Animation</div>',
+    '<style>@keyframes fade { from { opacity:.9 } to { opacity:1 } } .go { animation:fade 120ms linear }</style>',
+  ))
+  expect(doings(schema)).toEqual({ First: ['show Explanation'] })
+  const part = all(schema.pages[0].components).find((c) => c.props.text === 'Explanation')
+  expect(schema.pages[0].hiddenKeys).toContain(part.props.shownBy[0])
+})
+
+test('a nested action does not change what another button does on first visit', async ({ page: tab }) => {
+  const { schema } = await convertFidelityPage(tab, page(
+    `const at = (id) => document.getElementById(id)
+     let opened = false
+     at('outer').onclick = () => { at('panel').hidden = !at('panel').hidden }
+     at('inner').onclick = () => { opened = true; at('tip').hidden = false }
+     at('other').onclick = () => { at(opened ? 'used' : 'fresh').hidden = false }`,
+    `<button id="outer">Outer</button><div id="panel" hidden><p>Details</p>
+       <button id="inner">Inner</button><p id="tip" hidden>Hint</p></div>
+     <button id="other">Other</button><p id="used" hidden>Used</p><p id="fresh" hidden>Fresh</p>`,
+  ))
+  expect(doings(schema)).toEqual({ Outer: ['toggle Details'], Inner: ['show Hint'], Other: ['show Fresh'] })
+})
+
 test('the buttons inside a part that a switch opens and closes are learnt', async ({ page: tab }) => {
   const steps = `<button type="button" id="open">Solution</button>
     <div id="work" hidden><p>It goes like this</p><p class="step" hidden>Read it</p><p class="step" hidden>Draw it</p><p class="step" hidden>Solve it</p><button type="button" id="next">Next</button></div>`
@@ -190,6 +232,43 @@ test('the app under the frame a page is read in can be used meanwhile', async ({
   await expect(name).toHaveValue('someone')
   expect(await tab.evaluate(async () => (await window.reading).ranScripts)).toBe(true)
   await expect(name).toHaveValue('someone')
+})
+
+test('two choices sharing a panel keep their own answer and status text', async ({ page: tab }) => {
+  const { html } = await convertFidelityPage(tab, page(
+    `document.querySelectorAll('button').forEach((button) => {
+       button.onclick = () => {
+         document.getElementById('panel').hidden = false
+         document.getElementById('answer').textContent = button.textContent + ' answer'
+         document.getElementById('status').textContent = 'Selected ' + button.textContent
+       }
+     })`,
+    `<button>Short</button> <button>Long</button>
+     <div id="panel" hidden><p id="answer">Placeholder</p></div><p id="status">Idle</p>`,
+  ))
+  const views = await tab.evaluate(async (source) => {
+    const frame = document.createElement('iframe')
+    const loaded = new Promise((resolve) => { frame.onload = resolve })
+    frame.srcdoc = source.replace(/<link\b[^>]*>/gi, '')
+    document.body.appendChild(frame)
+    try {
+      await loaded
+      const doc = frame.contentDocument
+      const text = () => doc.body.innerText.replace(/\s+/g, ' ').trim()
+      const views = [text()]
+      for (const choice of ['Short', 'Long', 'Short']) {
+        const button = [...doc.querySelectorAll('[data-pwb-do]')].find((el) => el.textContent.trim() === choice)
+        button.click()
+        await new Promise((resolve) => requestAnimationFrame(resolve))
+        views.push(text())
+      }
+      return views
+    } finally {
+      frame.remove()
+    }
+  }, html)
+  expect(views).toEqual(['Short Long Idle', 'Short Long Short answer Selected Short',
+    'Short Long Long answer Selected Long', 'Short Long Short answer Selected Short'])
 })
 
 test('a count of steps reads as it does when the steps are opened', async ({ page: tab }) => {

@@ -64,11 +64,14 @@ describe('the AI wizard on the first visit to an empty site', () => {
     expect(localStorage.getItem(OFFERED)).toBeNull()
   }, 30000)
 
-  it('does not come up over a page that was begun in the meantime', async () => {
+  it.each([false, true])('stays away after editing while waiting for AI (saved: %s)', async (saved) => {
     await openSite()
-    await act(async () => useEditorStore.getState().addComponent('heading', { x: 20, y: 20 }))
+    await act(async () => useEditorStore.getState().addComponent('heading', 20, 20))
+    if (saved) await act(async () => useEditorStore.getState().markSaved())
+    expect(useEditorStore.getState().dirty).toBe(!saved)
     await answer({ enabled: true, providers: ['local'] })
     await settle()
     expect(wizard()).toBeNull()
+    expect(localStorage.getItem(OFFERED)).toBeNull()
   }, 30000)
 })

@@ -23,7 +23,7 @@ beforeEach(() => {
     setTimeout: (...args) => setTimeout(...args),
     clearTimeout: (...args) => clearTimeout(...args),
     addEventListener: (name, listener) => { (heard[name] ||= []).push(listener) },
-    fire: (name) => heard[name].forEach((listener) => listener()),
+    fire: (name, event) => heard[name].forEach((listener) => listener(event)),
     parent: { postMessage: (message, target) => taken.push({ at: performance.now() - started, target, ...message }) },
   }
 })
@@ -31,7 +31,7 @@ afterEach(() => vi.useRealTimers())
 
 const line = () => page.getElementById('line')
 const pass = (ms) => vi.advanceTimersByTimeAsync(ms)
-const times = () => readings.map((reading) => reading.at)
+const times = () => readings.filter((r) => r.type === 'pwb-live-state').map((r) => r.at)
 
 describe('the first reading of a page', () => {
   it('is taken once the page has been quiet for a moment, with its CSS and its document', async () => {
@@ -83,27 +83,37 @@ describe('the first reading of a page', () => {
 describe('later readings of a page', () => {
   const tick = () => setInterval(() => { line().textContent = String(performance.now()) }, 500)
 
-  it('are taken further and further apart where the page changes by itself', async () => {
+  const request = (source = frame.parent) => frame.fire('message', { source, data: { type: 'pwb-read-state' } })
+
+  it('sends just one change notification while the page keeps changing, until Edit asks', async () => {
     reportPageState(frame, 10_000)
+    const serialize = vi.spyOn(page.documentElement, 'outerHTML', 'get')
     tick()
-    // There used to be one for every change: ten in this time, each the whole document.
-    await pass(5250)
-    expect(times()).toEqual([350, 850, 1850, 3350])
-    await pass(10_000)
-    expect(times().slice(4)).toEqual([6150, 9150, 12150, 15150])
+    await pass(15_250)
+    expect(readings.map((r) => r.type)).toEqual(['pwb-live-state', 'pwb-live-changed'])
+    expect(readings[1]).not.toHaveProperty('html')
+    request({})
+    expect(serialize).toHaveBeenCalledTimes(1)
+    request()
+    expect(serialize).toHaveBeenCalledTimes(2)
+    expect(readings[2].html).toContain(line().outerHTML)
+    serialize.mockRestore()
   })
 
-  it('are not kept waiting when someone is using the page', async () => {
+  it('can be requested immediately after an interaction, even before the first timer', async () => {
     reportPageState(frame, 10_000)
-    tick()
-    await pass(20_100)
+    await pass(100)
     frame.fire('pointerdown')
     page.querySelector('h1').className = 'open'
+    await pass(0)
+    expect(readings[0].type).toBe('pwb-live-changed')
+    request()
     await pass(1000)
-    expect(readings.find((reading) => reading.html.includes('<h1 class="open">')).at).toBe(20_450)
+    expect(times()).toEqual([100])
+    expect(readings[1].html).toContain('<h1 class="open">')
   })
 
-  it('say nothing when nothing changed', async () => {
+  it('does not resend the document when changes are undone without a request', async () => {
     reportPageState(frame, 10_000)
     await pass(1000)
     page.querySelector('h1').className = 'x'

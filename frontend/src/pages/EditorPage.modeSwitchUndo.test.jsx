@@ -186,6 +186,61 @@ describe('atomic Undo / Redo across canvas-to-HTML mode switches', () => {
     expect(afterRedoPayload.schema.pages[0].html.trim().length).toBeGreaterThan(0)
   }, 30000)
 
+  it.each(['html', 'json'])('keeps newer edits when a slow %s import finishes', async (extension) => {
+    await openCanvasEditor()
+    let finish
+    const reading = new Promise((resolve) => { finish = resolve })
+    const file = { name: 'index.' + extension, text: vi.fn(() => reading) }
+    const input = document.querySelector('input[type="file"][accept^=".' + extension + ',"]')
+    fireEvent.change(input, { target: { files: [file] } })
+    await waitFor(() => expect(file.text).toHaveBeenCalled())
+    await act(async () => { useEditorStore.getState().updateProps('cmp_1', { text: 'Typed during import' }) })
+    const edited = useEditorStore.getState().schema
+    await act(async () => { finish(extension === 'html' ? '<h1>Import</h1>' : JSON.stringify(site.schema)) })
+    expect(useEditorStore.getState().schema).toBe(edited)
+    expect(await screen.findByText(/The page changed while loading/)).toBeInTheDocument()
+  }, 30000)
+
+  it('does not replace a page after the user switched to a different one', async () => {
+    await openCanvasEditor()
+    let finish
+    const reading = new Promise((resolve) => { finish = resolve })
+    const file = { name: 'index.html', text: vi.fn(() => reading) }
+    const input = document.querySelector('input[type="file"][accept=".html,.htm"]')
+    fireEvent.change(input, { target: { files: [file] } })
+    await waitFor(() => expect(file.text).toHaveBeenCalled())
+    await act(async () => { useEditorStore.getState().selectPage('page_about') })
+    await act(async () => { finish('<h1>Import</h1>') })
+    expect(await screen.findByText(/The page changed while loading/)).toBeInTheDocument()
+    expect(useEditorStore.getState().currentPageId).toBe('page_about')
+    expect(useEditorStore.getState().schema.pages.map((p) => p.mode)).toEqual(['empty', 'empty'])
+  }, 30000)
+
+  it.each([true, false])('confirms replacing an existing canvas and reports the save mode (automatic: %s)', async (automatic) => {
+    localStorage.setItem('pwb_autosave_on_1', automatic ? '1' : '0')
+    await openCanvasEditor()
+    window.confirm.mockReturnValueOnce(false)
+    fireEvent.click(screen.getByTitle('More actions'))
+    await act(async () => { fireEvent.click(screen.getByText('Start blank HTML')) })
+    const message = window.confirm.mock.calls.at(-1)[0]
+    expect(message).toContain('Start this page')
+    expect(message).toContain(automatic ? 'Changes save automatically' : 'Manual save only')
+    expect(useEditorStore.getState().schema.pages[0].mode).toBe('empty')
+  }, 30000)
+
+  it('explains that dropping a linked file writes back to disk and respects cancellation', async () => {
+    await openCanvasEditor()
+    window.confirm.mockReturnValueOnce(false)
+    const file = { name: 'linked.html', text: vi.fn(async () => '<h1>New</h1>') }
+    const item = { kind: 'file', getAsFileSystemHandle: async () => ({ kind: 'file', name: file.name }) }
+    await act(async () => {
+      fireEvent.drop(screen.getByText('Original Canvas Heading'), { dataTransfer: { files: [file], items: [item] } })
+    })
+    expect(window.confirm.mock.calls.at(-1)[0]).toContain('Every Save will also update the file on disk')
+    expect(file.text).not.toHaveBeenCalled()
+    expect(useEditorStore.getState().schema.pages[0].mode).toBe('empty')
+  }, 30000)
+
   it('undoes importing an HTML file onto a canvas page in a single step', async () => {
     const { container } = render(
       <UiThemeProvider>

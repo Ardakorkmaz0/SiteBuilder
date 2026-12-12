@@ -87,6 +87,28 @@ describe('the canvas keys while the canvas is out of sight', () => {
     expect(blocks()[0].layout).toMatchObject({ x: 21, y: 20 })
   }, 30000)
 
+  it('keeps undo and redo out of the canvas while a dialog owns the keyboard', async () => {
+    await openWithBlockSelected()
+    const key = (key, options) => fireEvent.keyDown(document.body, { key, ...options })
+    key('ArrowRight')
+    expect(blocks()[0].layout.x).toBe(21)
+    key('?')
+    await screen.findByRole('dialog', { name: /Keyboard shortcuts/ })
+    key('z', { ctrlKey: true })
+    expect(blocks()[0].layout.x).toBe(21)
+    key('Escape')
+    key('z', { ctrlKey: true })
+    expect(blocks()[0].layout.x).toBe(20)
+    key('?')
+    await screen.findByRole('dialog', { name: /Keyboard shortcuts/ })
+    key('y', { ctrlKey: true })
+    key('Z', { metaKey: true, shiftKey: true })
+    expect(blocks()[0].layout.x).toBe(20)
+    key('Escape')
+    key('y', { ctrlKey: true })
+    expect(blocks()[0].layout.x).toBe(21)
+  }, 30000)
+
   it('leave the selected block alone while a toolbar menu is open', async () => {
     await openWithBlockSelected()
     // The header's menu button; the properties panel has one of the same name.

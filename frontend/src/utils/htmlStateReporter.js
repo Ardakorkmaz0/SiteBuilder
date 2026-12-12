@@ -18,28 +18,18 @@ export function reportPageState(win, maxBytes) {
   const QUIET = 350
   const RESTLESS = 800
   const LATEST = 2000
-  // What the page does by itself is then read less and less often, as each
-  // reading writes out the whole document. What someone using it does is not
-  // kept waiting: Edit has to open on the menu they just opened.
-  const MOST_APART = 3000
-  const USE = 1500
-
   const now = () => win.performance.now()
   const runs = new WeakMap()
   let timer = 0
   let unread = null // when the first change not read yet was made
-  let readAt = -Infinity
-  let apart = 0
-  let usedAt = -Infinity
-  let lastCss = ''
-  let lastHtml = ''
+  let reported = false
+  let stale = false
 
   const read = () => {
-    const at = now()
-    apart = at - usedAt > USE ? Math.min(MOST_APART, apart * 2 || QUIET) : 0
-    readAt = at
+    win.clearTimeout(timer)
     timer = 0
-    unread = null
+    reported = true
+    stale = false
     const styles = []
     let total = 0
     for (const el of doc.querySelectorAll('style')) {
@@ -49,26 +39,28 @@ export function reportPageState(win, maxBytes) {
       total += text.length
       styles.push(text)
     }
-    const css = styles.join('\n')
     let html = ''
     try { html = doc.documentElement.outerHTML || '' } catch { /* too large to write out */ }
     if (html.length > maxBytes) html = ''
-    if (css === lastCss && html === lastHtml) return
-    lastCss = css
-    lastHtml = html
     win.parent.postMessage({ type: 'pwb-live-state', styles, html }, '*')
   }
   const readSoon = () => {
+    if (reported) return
     const at = now()
     unread ??= at
-    let wait = Math.min(QUIET, unread + LATEST - at)
-    if (at - usedAt > USE) wait = Math.max(wait, readAt + apart - at)
+    const wait = Math.min(QUIET, unread + LATEST - at)
     win.clearTimeout(timer)
     timer = win.setTimeout(read, Math.max(0, wait))
   }
-  // A framework that builds its stylesheet in the browser keeps rebuilding it
-  // as the DOM changes, and an interaction is a DOM change too: so it watches.
+  // After the first reading, even a clock ticking every frame costs one
+  // small notification. Only write the document out again on entry to Edit.
+  const invalidate = () => {
+    if (stale) return
+    stale = true
+    win.parent.postMessage({ type: 'pwb-live-changed' }, '*')
+  }
   const changed = (records) => {
+    if (reported) return invalidate()
     const at = now()
     let news = false
     for (const { target } of records) {
@@ -83,10 +75,14 @@ export function reportPageState(win, maxBytes) {
     if (news || !timer) readSoon()
   }
 
-  const use = () => { usedAt = now() }
-  for (const name of ['pointerdown', 'keydown', 'input', 'change', 'wheel', 'touchmove', 'scroll', 'resize']) {
-    win.addEventListener(name, use, { capture: true, passive: true })
+  // A visitor can open a menu and go straight to Edit before the first
+  // reading. In that case Edit should ask for the current view too.
+  for (const name of ['pointerdown', 'keydown', 'input', 'change']) {
+    win.addEventListener(name, () => { if (!reported) invalidate() }, { capture: true, passive: true })
   }
+  win.addEventListener('message', (event) => {
+    if (event.source === win.parent && event.data?.type === 'pwb-read-state') read()
+  })
   win.addEventListener('load', readSoon)
   readSoon()
   try {

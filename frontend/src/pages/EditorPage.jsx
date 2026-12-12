@@ -1078,10 +1078,15 @@ function SiteEditor() {
       setLoadFailed(false)
       setLoading(true)
     }, 0)
-    // Asked for already when the app was opened here (utils/openEditor.js).
-    const asked = takeSite(id) || getSite(id)
-    asked
-      .then((data) => readyToDraw(data, savedPageOnMount).then(() => data))
+    // StrictMode replays this effect. Only the surviving mount should take
+    // the one-shot preload (or start a request when there wasn't one).
+    Promise.resolve()
+      .then(async () => {
+        if (!active) return
+        const data = await (takeSite(id) || getSite(id))
+        if (active) await readyToDraw(data, savedPageOnMount)
+        return data
+      })
       .then((data) => {
         if (!active) return
         loadedSiteRef.current = true
@@ -1135,8 +1140,11 @@ function SiteEditor() {
           !pages.some((p) => (p.html || '').trim()) &&
           !(data.html || '').trim()
         if (!recovery && empty && !aiWizardOffered(id)) {
+          // Saving clears dirty even when the canvas is no longer empty.
+          const emptySchema = useEditorStore.getState().schema
           loadAiPolicy().catch(() => {}).then(() => {
-            const begun = useEditorStore.getState().dirty || htmlRevisionRef.current > 0
+            const { dirty, schema } = useEditorStore.getState()
+            const begun = dirty || schema !== emptySchema || htmlRevisionRef.current > 0 || metaRevisionRef.current > 0
             if (!active || begun || !aiProviderReady() || aiWizardOffered(id)) return
             markAiWizardOffered(id)
             setWizardOpen(true)
@@ -1192,19 +1200,15 @@ function SiteEditor() {
         if (!lifecycle?.loading) lifecycle?.save()
         return
       }
-      if (scope === 'field') return
+      if (scope === 'field' || e.defaultPrevented) return
 
-      if (mod && e.key.toLowerCase() === 'z') {
-        if (htmlHistoryRef.current.modalOpen) return
+      const key = e.key.toLowerCase()
+      if (mod && (key === 'z' || key === 'y')) {
+        if (htmlHistoryRef.current.modalOpen || escapeLayerOpen()) return
         e.preventDefault()
         const h = htmlHistoryRef.current
-        ;(e.shiftKey ? h.redoStep : h.undoStep)?.()
-        return
-      }
-      if (mod && e.key.toLowerCase() === 'y') {
-        if (htmlHistoryRef.current.modalOpen) return
-        e.preventDefault()
-        htmlHistoryRef.current.redoStep?.()
+        if (key === 'y' || e.shiftKey) h.redoStep?.()
+        else h.undoStep?.()
         return
       }
 
@@ -1214,10 +1218,6 @@ function SiteEditor() {
         setShortcutsOpen((o) => !o)
         return
       }
-
-      // A control already took this key (a radio group's or a tab row's arrow):
-      // it must not move the selected block as well.
-      if (e.defaultPrevented) return
 
       // The tool palette's letters, on both kinds of page (toolPalette.js),
       // while the palette is on screen: an HTML page shows it in Edit only,
@@ -1237,9 +1237,8 @@ function SiteEditor() {
       if (!canvasArrangeKeysLive(e, { canvasMode, fullscreen, layerOpen: escapeLayerOpen() })) return
       const state = useEditorStore.getState()
 
-      if (mod && e.key.toLowerCase() === 'a') { e.preventDefault(); state.selectAll(); return }
-      if (mod && ['c', 'x', 'v'].includes(e.key.toLowerCase())) {
-        const key = e.key.toLowerCase()
+      if (mod && key === 'a') { e.preventDefault(); state.selectAll(); return }
+      if (mod && ['c', 'x', 'v'].includes(key)) {
         // Only take the key when the component clipboard has work to do;
         // otherwise leave the browser's own copy/cut/paste alone.
         // Only page-level blocks can be copied; a block inside a container
@@ -1256,7 +1255,7 @@ function SiteEditor() {
         else state.pasteClipboard()
         return
       }
-      if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); state.duplicateSelection(); return }
+      if (mod && key === 'd') { e.preventDefault(); state.duplicateSelection(); return }
 
       if (!state.selectedIds.length) return
 
@@ -2393,17 +2392,43 @@ function SiteEditor() {
 
   const guardedBack = () => leaveGuard.request(goBack)
 
+  // A file or template can finish loading after the user switched pages,
+  // typed into the workspace, or picked something else. The confirmation
+  // only covered the original draft. Include typing ahead of the HTML map.
+  const pageLoadRef = useRef(0)
+  function beginPageLoad() {
+    const request = ++pageLoadRef.current
+    const { schema } = useEditorStore.getState()
+    const map = latestHtmlMapRef.current
+    const drafts = componentSourceDraftsRef.current
+    const documentNow = () => workspaceRef.current?.getHtml?.() ?? (map[currentPageId] || '')
+    const html = documentNow()
+    return () => {
+      if (leftEditorRef.current || pageLoadRef.current !== request) return false
+      const state = useEditorStore.getState()
+      if (state.currentPageId === currentPageId && state.schema === schema &&
+          latestHtmlMapRef.current === map && componentSourceDraftsRef.current === drafts && documentNow() === html) return true
+      setError(t('The page changed while loading. Your edits were kept. Try again.'))
+      return false
+    }
+  }
+
+  function confirmReplacement(message) {
+    const savingMode = autoSaveEnabled ? t('Changes save automatically') : t('Manual save only')
+    return window.confirm(`${message}\n\n${savingMode}`)
+  }
+
+  function confirmFileLink(name) {
+    return confirmReplacement(t('Load "{name}" into the editor and keep it linked? Every Save will also update the file on disk.', { name }))
+  }
+
   // Pick an .html file from disk, load it into the editor, and keep the
   // handle so every Save writes back to it (Chromium only).
   async function openAndLinkLocalFile() {
+    const canApply = beginPageLoad()
     try {
       const picked = await openLocalHtmlFile()
-      if (
-        !window.confirm(
-          t('Load "{name}" into the editor and keep it linked? Every Save will also update the file on disk.', { name: picked.name }),
-        )
-      )
-        return
+      if (!canApply() || !confirmFileLink(picked.name)) return
       applyHtmlPage(currentPageId, picked.html, { reseedWorkspace: true })
       linkLocalFile(picked.handle, picked.name)
     } catch (e) {
@@ -2546,8 +2571,11 @@ function SiteEditor() {
       // The page stays editable while it is read, which can take a minute.
       // Blocks made from the text read at the start would leave out what was
       // typed since (only the kept HTML would have it), so stop instead.
-      flushWorkspaceDrafts()
-      if ((liveHtmlMap()[pageId] || '') !== html) {
+      if (leftEditorRef.current) return
+      // The workspace may now belong to a different page. Read and flush
+      // through the current render so its text goes to the right page.
+      saveLifecycleRef.current.flushWorkspaceDrafts()
+      if ((saveLifecycleRef.current.liveHtmlMap()[pageId] || '') !== html) {
         setError(t('The page changed while it was being read, so nothing was changed. Convert it again.'))
         return
       }
@@ -2577,7 +2605,7 @@ function SiteEditor() {
       // "Remove HTML". Re-read the live HTML map after async measurement and
       // confirm so concurrent edits on other pages are not overwritten.
       const state = useEditorStore.getState()
-      const latestMap = liveHtmlMap()
+      const latestMap = saveLifecycleRef.current.liveHtmlMap()
       rememberHtmlForSchema(state.schema, latestMap)
       state.convertPageToCanvas(pageId, {
         ...result,
@@ -2630,14 +2658,16 @@ function SiteEditor() {
   // No confirm for an EMPTY page — there is nothing to lose there.
   async function startBlankHtml() {
     if (
-      siteHtml.trim() &&
-      !window.confirm(
+      pageHasWork() &&
+      !confirmReplacement(
         t('Start this page from an empty HTML document? Its current content is replaced (Undo brings it back).'),
       )
     )
       return
+    const canApply = beginPageLoad()
     try {
       const { emptyHtmlDocument } = await loadHtmlTemplates()
+      if (!canApply()) return
       const state = useEditorStore.getState()
       const page = state.schema.pages.find((p) => p.id === currentPageId)
       applyHtmlPage(currentPageId, emptyHtmlDocument(title || 'My Site', state.schema.theme, page?.language), { reseedWorkspace: true })
@@ -2657,7 +2687,7 @@ function SiteEditor() {
   // with no confirmation at all. The design survives in the schema (Remove
   // HTML brings it back), but it should still be the user's call.
   function pageHasWork() {
-    if (siteHtml.trim()) return true
+    if ((workspaceRef.current?.getHtml?.() ?? siteHtml).trim()) return true
     const state = useEditorStore.getState()
     const page = state.schema.pages.find((p) => p.id === currentPageId)
     return (page?.components || []).length > 0
@@ -2666,8 +2696,8 @@ function SiteEditor() {
   function applyWizardSite({ html, title: nextTitle, category: nextCategory, tags: nextTags }) {
     if (
       pageHasWork() &&
-      !window.confirm(
-        t('Replace this page with the AI-generated site? Undo brings the old page back, and nothing is saved until you press Save.'),
+      !confirmReplacement(
+        t('Replace this page with the AI-generated site? Undo brings the old page back.'),
       )
     )
       return
@@ -2685,21 +2715,22 @@ function SiteEditor() {
     setTemplateOpen(false)
     if (
       pageHasWork() &&
-      !window.confirm(
+      !confirmReplacement(
         t('Start from the “{name}” template? This page’s current content changes (Undo brings it back).', { name: t(tpl.name) }),
       )
     )
       return
+    const canApply = beginPageLoad()
     const built = tpl.build(title || 'My Site', useEditorStore.getState().schema.theme)
     const localized = contentLanguage === 'en'
       ? built
       : (await import('../utils/templateLocalization.js')).localizeTemplateHtml(built, contentLanguage)
-    applyHtmlPage(currentPageId, localized, { reseedWorkspace: true })
+    if (canApply()) applyHtmlPage(currentPageId, localized, { reseedWorkspace: true })
   }
 
   // Unified importer for an HTML file, a project folder (HTML + CSS), or a
   // project .json. Used by the menu inputs and by drag-and-drop.
-  async function importFiles(fileList) {
+  async function importFiles(fileList, handlePromise = null) {
     const files = [...(fileList || [])].filter(Boolean)
     if (!files.length) return
     const htmls = files.filter((f) => /\.html?$/i.test(f.name))
@@ -2708,27 +2739,36 @@ function SiteEditor() {
       setError(t('Drop an HTML file, a project folder, or a project .json.'))
       return
     }
-    // Importing onto an EMPTY html page replaces nothing — skip the confirm.
-    const replacesSomething = jsons.length > 0 || siteHtml.trim() || !currentPageIsHtml
-    if (
-      replacesSomething &&
-      !window.confirm(
-        t('Replace the current design with the imported project? You can Undo, and nothing is saved until you click Save.'),
-      )
-    )
-      return
-    setError('')
+    const canApply = beginPageLoad()
     try {
+      const handle = handlePromise && htmls.length ? await handlePromise : null
+      if (handlePromise && !canApply()) return
+      const link = handle?.kind === 'file' && /\.html?$/i.test(handle.name)
+      // A dropped file with a handle has the same write-back behaviour
+      // as one opened with the picker, even on an empty page.
+      if (link) {
+        if (!confirmFileLink(handle.name)) return
+      } else if (!htmls.length || pageHasWork()) {
+        const message = htmls.length
+          ? t('Replace this page with the imported HTML? You can undo this change.')
+          : t('Replace the current design with the imported project? You can undo this change.')
+        if (!confirmReplacement(message)) return
+      }
+      setError('')
       if (htmls.length) {
         // Keep the HTML exactly as-is (with its JavaScript). This page becomes
         // an HTML page: viewed/edited in the embedded workspace and published
         // inside a sandboxed iframe so its JS runs.
         const { htmlFilesToDocument } = await loadHtmlFiles()
         const nextHtml = await htmlFilesToDocument(files)
+        if (!canApply()) return
         applyHtmlPage(currentPageId, nextHtml, { reseedWorkspace: true })
-        return 'html'
+        if (link) linkLocalFile(handle, handle.name)
+        return
       }
-      const raw = JSON.parse(await jsons[0].text())
+      const text = await jsons[0].text()
+      if (!canApply()) return
+      const raw = JSON.parse(text)
       const schemaBefore = useEditorStore.getState().schema
       const htmlBefore = liveHtmlMap()
       const importedHtml = importSchema(raw)
@@ -2747,13 +2787,11 @@ function SiteEditor() {
         setHtmlFuture([])
         markHtmlDirty()
         setWorkspaceSession((session) => session + 1)
-        return 'json'
+        return
       }
       setError(t('Could not import: no usable design found in those files.'))
-      return false
     } catch (err) {
-      setError(t('Import failed: {error}', { error: err.message }))
-      return false
+      if (canApply()) setError(t('Import failed: {error}', { error: err.message }))
     }
   }
 
@@ -2770,13 +2808,7 @@ function SiteEditor() {
         ? items[0].getAsFileSystemHandle().catch(() => null)
         : null
     if (!files?.length) return
-    const imported = await importFiles(files)
-    if (imported === 'html' && handlePromise) {
-      const handle = await handlePromise
-      if (handle?.kind === 'file' && /\.html?$/i.test(handle.name)) {
-        linkLocalFile(handle, handle.name)
-      }
-    }
+    await importFiles(files, handlePromise)
   }
 
   const currentPageIndex = Math.max(0, storePages.findIndex((p) => p.id === currentPageId))

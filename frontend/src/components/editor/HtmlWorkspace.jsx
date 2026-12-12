@@ -989,18 +989,28 @@ function HtmlWorkspace({
   // reading has and the document lacks is not something a script did — it is
   // what the user changed since.
   const [generated, setGenerated] = useState(null)
-  // The newest reading View took. It is drawn in Edit only, so it becomes state
-  // there (switchMode): a page that changes by itself is read again and again,
-  // and each reading used to draw the whole workspace anew.
+  // View reports once and tells us when that reading goes stale. Keep the
+  // frame alive for a fresh reading only when switching to Edit.
   const viewReadingRef = useRef(null)
-  // A reading from an earlier look at the page is older than the one Edit took.
-  useEffect(() => { if (mode === 'view') viewReadingRef.current = null }, [mode])
+  const viewChangedRef = useRef(false)
+  const pendingEditRef = useRef(null)
+  useEffect(() => {
+    if (mode === 'view') {
+      viewReadingRef.current = null
+      viewChangedRef.current = false
+    }
+    return () => pendingEditRef.current?.cancel()
+  }, [mode, html])
 
   useEffect(() => {
     const onMessage = (e) => {
       const fromStage = e.source === iframeRef.current?.contentWindow
       const fromMeasure = e.source === measureRef.current?.contentWindow
       if (!fromStage && !fromMeasure) return
+      if (fromStage && e.data?.type === 'pwb-live-changed') {
+        viewChangedRef.current = true
+        return
+      }
       if (e.data?.type === 'pwb-live-state') {
         const styles = Array.isArray(e.data.styles) ? e.data.styles.filter((s) => typeof s === 'string') : []
         const live = typeof e.data.html === 'string' ? e.data.html : ''
@@ -1010,7 +1020,11 @@ function HtmlWorkspace({
         const editing = modeRef.current === 'edit'
         const reading = { of: htmlRef.current, seed: editing ? editSeedRef.current : htmlRef.current, styles, live }
         if (editing) setGenerated(generatedFrom(reading))
-        else viewReadingRef.current = reading
+        else {
+          viewReadingRef.current = reading
+          viewChangedRef.current = false
+          pendingEditRef.current?.finish()
+        }
         return
       }
       if (fromMeasure) return
@@ -1096,7 +1110,7 @@ function HtmlWorkspace({
   // Plain statements, NOT logic inside a setMode updater: updater functions
   // run during render, so calling onCommit (a parent setState) from one
   // triggers React's "cannot update a component while rendering" error.
-  const switchMode = useCallback((next) => {
+  const applyMode = useCallback((next) => {
     if (next === mode) return
     const currentHtml = readHtml()
     if ((mode === 'edit' || mode === 'source') && onCommit) onCommit(currentHtml)
@@ -1114,6 +1128,25 @@ function HtmlWorkspace({
     setNonce((n) => n + 1)
     setMode(next)
   }, [assemble, clearSelection, mode, onCommit, readHtml])
+
+  const switchMode = useCallback((next) => {
+    pendingEditRef.current?.cancel()
+    const frame = iframeRef.current?.contentWindow
+    if (mode !== 'view' || next !== 'edit' || !viewChangedRef.current || !frame) return applyMode(next)
+    // A script may have navigated away or stopped responding. Fall back
+    // to the last reading instead of blocking the editor.
+    const cancel = () => {
+      window.clearTimeout(timer)
+      pendingEditRef.current = null
+    }
+    const finish = () => {
+      cancel()
+      applyMode('edit')
+    }
+    const timer = window.setTimeout(finish, 200)
+    pendingEditRef.current = { cancel, finish }
+    frame.postMessage({ type: 'pwb-read-state' }, '*')
+  }, [applyMode, mode])
 
   // Full screen is the page as a visitor sees it, in the chosen PC or phone
   // frame: Edit and Source step aside to View for its duration and return

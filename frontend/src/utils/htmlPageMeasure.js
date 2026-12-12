@@ -119,6 +119,14 @@ function watchWork(win) {
   trackNews(win.HTMLDialogElement?.prototype, 'close')
   trackNews(win.IntersectionObserver?.prototype, 'observe')
   trackNews(win.ResizeObserver?.prototype, 'observe')
+  // Most CSS animations only decorate a page. Some run an action when
+  // they end. Only those need to play during a press.
+  const onEnd = new WeakSet()
+  const listen = win.EventTarget.prototype.addEventListener
+  win.EventTarget.prototype.addEventListener = function register(type, ...args) {
+    if (type === 'animationend' && this) onEnd.add(this)
+    return listen.call(this, type, ...args)
+  }
   win.__pwbWork = {
     begin: () => { last += 1; held = last; press = last; return last },
     end: (of) => {
@@ -126,6 +134,7 @@ function watchWork(win) {
       if (press === of) press = 0
     },
     busy: (of) => (open.get(of) || 0) > 0,
+    listensForEnd: (el) => onEnd.has(el) || typeof el.onanimationend === 'function',
     news: (of, changed) => told === of || (watches && changed),
     turn,
     frame,
@@ -166,6 +175,7 @@ function readPage(token, frameWindow) {
   // Buttons that changed the words all over the page when they were pressed.
   const wordSwitches = new Set()
   const entranceProbe = 'data-pwb-read-effect-' + Math.random().toString(36).slice(2)
+  const playing = entranceProbe + '-playing'
   const entranceSources = new WeakMap()
   let clickedEntrances = new Map()
   // A formula as a typesetter lays it out (KaTeX, MathJax, MathML): hundreds
@@ -1090,7 +1100,7 @@ function readPage(token, frameWindow) {
       // Entrance effects are read as they stand once they have played.
       const still = doc.createElement('style')
       const probing = `:where([${entranceProbe}],[${entranceProbe}] *)`
-      still.textContent = `:not(${probing}),*::before,*::after{animation:none!important}${probing}{display:none!important}html,*,*::before,*::after{transition:none!important;scroll-behavior:auto!important}`
+      still.textContent = `:not(${probing}):not(:where([${playing}])),*::before,*::after{animation:none!important}${probing}{display:none!important}html,*,*::before,*::after{transition:none!important;scroll-behavior:auto!important}`
       doc.head?.appendChild(still)
       await Promise.race([doc.fonts?.ready || Promise.resolve(), settle(4000)])
       await Promise.race([
@@ -1512,14 +1522,30 @@ function readPage(token, frameWindow) {
         }
         return seen.shown.length + seen.hidden.length > 0
       }
-      // What it set going may show or hide a part yet, or more of it.
-      let some = look()
-      for (let waited = 0; work?.busy(of) && waited < (some ? 25 : 355);) {
+      // Let a class-triggered animation deliver its own end event. The
+      // rest of the page stays frozen for a stable reading.
+      const animated = new Set()
+      if (work && frames?.size && log.length > mark) {
+        for (const record of log.slice(mark)) {
+          const el = record.target
+          if (record.type === 'attributes' && WATCHED.includes(record.attributeName) &&
+              typeof el.getAnimations === 'function' && work.listensForEnd(el) &&
+              el.getAttribute(record.attributeName) !== record.oldValue) animated.add(el)
+        }
+      }
+      for (const el of animated) el.setAttribute(playing, '')
+      const moving = [...animated].flatMap((el) => el.getAnimations())
+        .filter((a) => a.animationName && a.effect?.getComputedTiming().endTime <= 350)
+      // A press can show one part immediately and a second one later.
+      // Finish its short pending work before observing the next button.
+      for (let waited = 0; waited < 355 && (work?.busy(of) || moving.some((a) => a.playState === 'running'));) {
         const step = waited ? 25 : 5
         await settle(step)
         waited += step
-        some = look()
       }
+      if (moving.length) await work.turn()
+      for (const el of animated) el.removeAttribute(playing)
+      const some = look()
       if (!some && work?.news(of, log.length > mark)) {
         await work.frame()
         look()
@@ -1597,6 +1623,7 @@ function readPage(token, frameWindow) {
     const plan = new Map()
     // What each button showed the first time it was pressed.
     const brings = new Map()
+    const choiceTexts = new Map()
     const idle = []
     const started = Date.now()
     let presses = 0
@@ -1621,6 +1648,16 @@ function readPage(token, frameWindow) {
         return false
       }
       brings.set(button, first.shown)
+      if (first.shown.length === 1 && !first.hidden.length) {
+        for (const record of log.slice(first.mark)) {
+          if (record.type !== 'characterData' && record.type !== 'childList') continue
+          const el = record.target.nodeType === 1 ? record.target : record.target.parentElement
+          if (!el?.matches('p, div, span, h1, h2, h3, h4, h5, h6') || el.children.length ||
+              el.closest('button, summary, [role="button"], a') || !el.textContent.trim()) continue
+          if (!choiceTexts.has(el)) choiceTexts.set(el, new Map())
+          choiceTexts.get(el).set(button, el.textContent)
+        }
+      }
       presses += 1
       const second = pressable(button) || button.tagName === 'SUMMARY' ? await press(button) : { shown: [], hidden: [] }
       // Closed again: each on its own, or with a box around it (the first step, which
@@ -1730,7 +1767,8 @@ function readPage(token, frameWindow) {
     }
     const tried = new Set()
     const opening = buttons()
-    const visit = async (button) => {
+    const switches = []
+    const visit = async (button, topLevel = false) => {
       if (tried.has(button) || out()) return
       tried.add(button)
       const before = new Set(buttons())
@@ -1743,6 +1781,15 @@ function readPage(token, frameWindow) {
       const parts = brings.get(button)
       const shut = parts.length > 0 && !parts.some(onScreen) && pressable(button)
         && allButtons().some((next) => !tried.has(next) && parts.some((part) => part.contains(next)))
+      // Restoring the DOM cannot undo private script state. Learn the other
+      // visible buttons before revisiting a closed switch to press its children.
+      if (shut && topLevel) {
+        switches.push(button)
+        return
+      }
+      await visitInside(button, before, shut)
+    }
+    const visitInside = async (button, before, shut) => {
       if (shut) await press(button, true)
       flush()
       const afterLearn = log.length
@@ -1767,7 +1814,12 @@ function readPage(token, frameWindow) {
     for (const button of opening) {
       if (out()) break
       backTo(start)
-      await visit(button)
+      await visit(button, true)
+    }
+    for (const button of switches) {
+      if (out()) break
+      backTo(start)
+      if (pressable(button)) await visitInside(button, new Set(buttons()), true)
     }
     // A button that did nothing may need something shown first: the steps
     // for "start over". The step-by-step buttons near it are pressed through.
@@ -1797,6 +1849,40 @@ function readPage(token, frameWindow) {
     await learnRivals()
     backTo(start)
     watch.disconnect()
+    // Two choices can open the very same panel but replace its placeholder
+    // and status with different words. Give each answer its own visibility
+    // key. Keep the initial text until a choice is made. Empty counters and
+    // step-by-step solutions still use their opening reading.
+    for (const [el, choices] of choiceTexts) {
+      const buttons = [...choices.keys()]
+      const values = new Set(choices.values())
+      // Each choice hides all its alternatives. Bound this quadratic work
+      // on generated quizzes with hundreds of possible answers.
+      if (values.size < 2 || values.size > 16 || !el.isConnected || el.children.length ||
+          !el.textContent.trim() || holdsState(el) || el.hasAttribute(KEY_ATTR)) continue
+      const panel = brings.get(buttons[0])[0]
+      if (panel === el || !buttons.every((button) => brings.get(button)[0] === panel &&
+          plan.get(button)?.[0]?.do === 'show')) continue
+      const variants = new Map([[el.textContent, el]])
+      for (const text of values) {
+        if (variants.has(text)) continue
+        const copy = el.cloneNode(false)
+        copy.removeAttribute('id')
+        copy.textContent = text
+        copy.hidden = true
+        el.after(copy)
+        variants.set(text, copy)
+      }
+      for (const [button, text] of choices) {
+        const actions = plan.get(button)
+        const chosen = variants.get(text)
+        actions[0].units = [...actions[0].units, chosen]
+        const others = [...variants.values()].filter((other) => other !== chosen)
+        const hide = actions.find((action) => action.do === 'hide')
+        if (hide) hide.units.push(...others)
+        else actions.push({ do: 'hide', units: others })
+      }
+    }
     // A button that shows or hides a box of steps starts them over: the
     // steps after the first, hidden when the page opened, are hidden by it
     // too (or a "start over" that left them open would show them all again).

@@ -1,4 +1,5 @@
 // The app opened at the editor's address (a reload, a bookmark, a link).
+import { StrictMode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen } from '@testing-library/react'
 
@@ -54,12 +55,13 @@ describe('opening the app at the editor\'s address', () => {
   it('asks for the site once and shows its HTML page with the editor, not a waiting panel first', async () => {
     const opening = openEditor('/editor/1')
     expect(api.getSite).toHaveBeenCalledTimes(1)
-    render(<App opening={opening} />)
+    const { unmount } = render(<StrictMode><App opening={opening} /></StrictMode>)
 
     const page = await screen.findByTitle('site', {}, SLOW)
     expect(page.getAttribute('srcdoc')).toContain('Home document')
     expect(screen.getByRole('textbox', { name: 'Site title' }).value).toBe('Olive')
     expect(api.getSite.mock.calls).toEqual([['1']])
     expect([...said]).not.toContain('Loading panel…')
+    unmount()
   }, 30000)
 })

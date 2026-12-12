@@ -75,7 +75,7 @@ const STYLE_BASE = {
 }
 
 describe('EditorPage convertHtmlToCanvas integration', () => {
-  it('preserves measured language and keeps concurrent edits on another page made during measurement', async () => {
+  it.each([false, true])('preserves language and edits to another page during measurement (switch pages: %s)', async (switchPages) => {
     let resolveMeasure
     measureMock.handler = vi.fn(() => new Promise((resolve) => { resolveMeasure = resolve }))
 
@@ -92,6 +92,7 @@ describe('EditorPage convertHtmlToCanvas integration', () => {
     )
 
     await screen.findByTitle('site', {}, { timeout: 15000 })
+    if (switchPages) await act(async () => { useEditorStore.getState().selectPage('about') })
     const aboutFile = await screen.findByText('about.html')
     fireEvent.contextMenu(aboutFile)
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Convert to canvas blocks' }))
@@ -99,6 +100,7 @@ describe('EditorPage convertHtmlToCanvas integration', () => {
     await waitFor(() => expect(measureMock.handler).toHaveBeenCalledTimes(1))
 
     // Edit Home HTML while the async measurement of About is still running.
+    if (switchPages) await act(async () => { useEditorStore.getState().selectPage('home') })
     surface.live = '<!DOCTYPE html><html lang="en"><body><p>Typed while converting About</p></body></html>'
 
     await act(async () => {
