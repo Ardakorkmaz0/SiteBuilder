@@ -158,6 +158,18 @@ describe('DashboardGlobalSearch', () => {
     expect(searchInput()).toHaveAttribute('aria-expanded', 'false')
   })
 
+  it('uses the first Escape to close suggestions before letting the browser clear the search field', async () => {
+    const user = userEvent.setup()
+    renderSearch({ initialQuery: 'ada' })
+    const input = searchInput()
+    await user.click(input)
+    expect(input).toHaveAttribute('aria-expanded', 'true')
+    expect(fireEvent.keyDown(input, { key: 'Escape' })).toBe(false)
+    expect(input).toHaveValue('ada')
+    expect(input).toHaveAttribute('aria-expanded', 'false')
+    expect(fireEvent.keyDown(input, { key: 'Escape' })).toBe(true)
+  })
+
   it('allows keyboard access to a person, closes with Escape, and clears the query', async () => {
     const user = userEvent.setup()
     vi.mocked(searchDashboard).mockResolvedValue({ users: [ADA] })

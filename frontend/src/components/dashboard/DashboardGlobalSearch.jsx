@@ -118,6 +118,8 @@ export default function DashboardGlobalSearch({ mobile = false, onNavigate, init
             setFocused(true)
           }}
           onKeyDown={(event) => {
+            // Dismiss the suggestions before the browser clears a search input.
+            if (event.key === 'Escape' && open) event.preventDefault()
             if (event.key !== 'ArrowDown' || !open) return
             const firstResult = document.getElementById(suggestionsId)?.querySelector('a[href]')
             if (firstResult) {

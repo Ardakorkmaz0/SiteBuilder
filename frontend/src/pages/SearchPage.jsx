@@ -12,7 +12,7 @@ import { useCompactDashboard } from '../utils/useCompactDashboard.js'
 import { useLanguage } from '../i18n/useLanguage.js'
 import { useDocumentTitle } from '../utils/useDocumentTitle.js'
 
-function SearchResults({ query, type, onFilter, heading, compact }) {
+function SearchResults({ query, type, filterProps, heading, compact }) {
   const { t } = useLanguage()
   const [data, setData] = useState(null)
   const [failed, setFailed] = useState(false)
@@ -81,7 +81,7 @@ function SearchResults({ query, type, onFilter, heading, compact }) {
           {filters.map((filter) => {
             const count = counts && (filter.value === 'all' ? counts.users + counts.sites : counts[filter.value])
             return (
-              <button key={filter.value} type="button" aria-pressed={type === filter.value} onClick={() => onFilter(filter.value)}
+              <button key={filter.value} type="button" {...filterProps(filter.value)}
                 className={`studio-btn gap-2 px-3 sm:px-5 ${type === filter.value ? 'studio-btn-primary' : 'text-[var(--studio-text-muted)]'}`}>
                 {filter.label}{' '}
                 {count !== undefined && <span className="text-xs tabular-nums opacity-75">{count}</span>}
@@ -131,7 +131,7 @@ function SearchResults({ query, type, onFilter, heading, compact }) {
         {filters.map((filter) => {
           const count = counts && (filter.value === 'all' ? counts.users + counts.sites : counts[filter.value])
           return (
-            <button key={filter.value} type="button" aria-pressed={type === filter.value} onClick={() => onFilter(filter.value)}
+            <button key={filter.value} type="button" {...filterProps(filter.value)}
               className="workspace-filter">
               {filter.label}{' '}
               {count !== undefined && <span className="text-xs tabular-nums opacity-75">{count}</span>}
@@ -183,6 +183,25 @@ export default function SearchPage() {
   const requestedType = params.get('type')
   const type = ['users', 'sites'].includes(requestedType) ? requestedType : 'all'
   const compact = useCompactDashboard()
+  // Switching filters remounts the results. Give focus to the replacement
+  // button before focus rescue can reopen the search suggestions.
+  const pendingFilter = useRef(null)
+  function filterProps(value) {
+    return {
+      'aria-pressed': type === value,
+      onClick: () => {
+        if (value === type) return
+        pendingFilter.current = value
+        setParams({ q: query, type: value })
+      },
+      ref: (button) => {
+        if (!button || type !== value || pendingFilter.current !== value) return
+        pendingFilter.current = null
+        button.focus({ preventScroll: true })
+      },
+    }
+  }
+
   // From 1024px up: the desktop page; phones and tablets get the compact one.
   if (!compact) {
     return (
@@ -196,7 +215,7 @@ export default function SearchPage() {
             <h1 className="mb-4 text-2xl font-semibold text-[var(--studio-text)] sm:text-3xl">{t('Search results')}</h1>
             <DashboardGlobalSearch key={`${query}:${type}`} initialQuery={query} resultType={type} label={t('Search query')} formLabel={t('Search results')} />
           </div>
-          <SearchResults key={`${query}:${type}`} query={query} type={type} onFilter={(value) => setParams({ q: query, type: value })} compact={false} />
+          <SearchResults key={`${query}:${type}`} query={query} type={type} filterProps={filterProps} compact={false} />
         </main>
       </div>
     )
@@ -207,7 +226,7 @@ export default function SearchPage() {
         {t('Skip to content')}
       </a>
       <DashboardHeader showSearch={false} />
-      <SearchResults key={`${query}:${type}`} query={query} type={type} onFilter={(value) => setParams({ q: query, type: value })} compact heading={
+      <SearchResults key={`${query}:${type}`} query={query} type={type} filterProps={filterProps} compact heading={
         <>
           <div className="workspace-heading"><h1>{t('Search results')}</h1></div>
           <div className="workspace-search-form mb-7"><DashboardGlobalSearch key={`${query}:${type}`} initialQuery={query} resultType={type} label={t('Search query')} formLabel={t('Search results')} /></div>

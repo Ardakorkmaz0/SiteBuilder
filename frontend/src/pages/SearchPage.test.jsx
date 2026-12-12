@@ -5,6 +5,7 @@ import { searchDashboard } from '../api/search.js'
 import { addFavorite, removeFavorite } from '../api/explore.js'
 import LanguageProvider from '../i18n/LanguageProvider.jsx'
 import UiThemeProvider from '../ui/UiThemeProvider.jsx'
+import { installFocusRescue } from '../ui/focusRescue.js'
 import SearchPage from './SearchPage.jsx'
 import { setDesktopViewport } from '../test/desktopViewport.js'
 
@@ -83,6 +84,24 @@ describe('SearchPage', () => {
     expect(within(filters).getByRole('button', { name: /^All\s*2$/ })).toHaveAttribute('aria-pressed', 'true')
     expect(within(filters).getByRole('button', { name: /^Users\s*1$/ })).toBeInTheDocument()
     expect(within(filters).getByRole('button', { name: /^Sites\s*1$/ })).toBeInTheDocument()
+  })
+
+  it.each(['compact', 'desktop'])('keeps focus on the chosen filter without reopening search suggestions (%s)', async (layout) => {
+    const restoreViewport = layout === 'desktop' ? setDesktopViewport() : null
+    const stopRescue = installFocusRescue()
+    try {
+      renderSearch()
+      const users = await screen.findByRole('button', { name: 'Users 1' })
+      expect(users).not.toHaveFocus()
+      users.focus()
+      fireEvent.click(users)
+      const selected = await screen.findByRole('button', { name: 'Users 1', pressed: true })
+      expect(selected).toHaveFocus()
+      expect(screen.getByRole('searchbox', { name: 'Search query' })).toHaveAttribute('aria-expanded', 'false')
+    } finally {
+      stopRescue()
+      restoreViewport?.()
+    }
   })
 
   it('preserves the query in URL filters and requests only the selected result type', async () => {
