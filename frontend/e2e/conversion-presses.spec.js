@@ -508,6 +508,24 @@ test('a part opened by taking its class away looks as it does without the class'
   }
 })
 
+test('a button that shows a part leaves the visitor where they are on the page', async ({ page: tab }) => {
+  const { html } = await convertFidelityPage(tab, page(
+    `document.querySelector('button').onclick = () => { document.getElementById('more').hidden = false }`,
+    '<h1>Title</h1><div style="height: 900px"></div><button>More</button><p id="more" hidden>Explanation</p>',
+  ))
+  await tab.goto('about:blank')
+  await tab.setContent(html)
+  const button = tab.getByText('More', { exact: true })
+  await button.scrollIntoViewIfNeeded()
+  const before = await tab.evaluate(() => window.scrollY)
+  expect(before).toBeGreaterThan(100)
+  await button.click()
+  await expect(tab.getByText('Explanation', { exact: true })).toBeVisible()
+  // Long enough for a smooth scroll to be on its way.
+  await tab.waitForTimeout(500)
+  expect(await tab.evaluate(() => window.scrollY)).toBe(before)
+})
+
 test('a count of steps reads as it does when the steps are opened', async ({ page: tab }) => {
   const { schema } = await convertFidelityPage(tab, page(
     `const steps = [...document.querySelectorAll('.step')]

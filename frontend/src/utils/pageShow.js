@@ -558,6 +558,9 @@ export function pageShowRuntime(reflow, act, validateEntrance) {
     if (!doer) return
     var actions
     try { actions = JSON.parse(doer.getAttribute('data-pwb-do')) } catch { return }
+    // A button with no link of its own is written with "#", which goes to the top of
+    // the page. It has done what it is for: the visitor stays where they are.
+    if (link && link.parentElement === doer && link.getAttribute('href') === '#') event.preventDefault()
     var before = on
     on = act(actions, on)
     layout()

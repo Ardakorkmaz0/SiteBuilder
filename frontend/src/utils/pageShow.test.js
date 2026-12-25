@@ -281,6 +281,25 @@ describe('the published page', () => {
 
   const toggle = (keys) => at(0, 50, ` data-pwb-do='[{"do":"toggle","keys":${JSON.stringify(keys)}}]'`, '<button id="toggle">toggle</button>')
 
+  it('leaves the page where it was for a button whose link goes nowhere, and no other link', () => {
+    const doer = (id, link) => at(0, 50, ` data-pwb-do='[{"do":"toggle","keys":["s"]}]'`, link).replace('<div', `<div id="${id}"`)
+    open(`<div class="page" data-pwb-keys="s" style="position:relative;height:680px">
+      ${doer('button', '<a href="#"><span id="nowhere">Next</span></a>')}
+      ${doer('up', '<a href="#top" id="top">Up</a>')}
+      ${doer('there', '<a href="#step" id="section">Down</a>')}
+      ${doer('card', '<div><a href="#" id="home">Home</a></div>')}
+      <a href="#" id="plain">Home</a>
+      ${at(60, 500, ' data-pwb-show="s"').replace('<div', '<div id="step"')}
+    </div>`)
+    const stays = (id) => !document.getElementById(id).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+
+    expect(stays('nowhere')).toBe(true)
+    // It still does what it is there for.
+    expect(shown('step')).toBe(true)
+    // A menu inside a card that can be pressed is not the card's own link.
+    expect(['top', 'section', 'home', 'plain'].filter(stays)).toEqual([])
+  })
+
   it('gives the page its whole height back once the last hidden block is shown', () => {
     let laidOut = 0
     window.__pwbApplyLayout = () => { laidOut += 1 }
