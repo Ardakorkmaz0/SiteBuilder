@@ -2395,6 +2395,7 @@ function SiteEditor() {
   // A file or template can finish loading after the user switched pages,
   // typed into the workspace, or picked something else. The confirmation
   // only covered the original draft. Include typing ahead of the HTML map.
+  // The check says so on the page it refuses; `silent` only asks.
   const pageLoadRef = useRef(0)
   function beginPageLoad() {
     const request = ++pageLoadRef.current
@@ -2403,12 +2404,12 @@ function SiteEditor() {
     const drafts = componentSourceDraftsRef.current
     const documentNow = () => workspaceRef.current?.getHtml?.() ?? (map[currentPageId] || '')
     const html = documentNow()
-    return () => {
+    return ({ silent = false } = {}) => {
       if (leftEditorRef.current || pageLoadRef.current !== request) return false
       const state = useEditorStore.getState()
       if (state.currentPageId === currentPageId && state.schema === schema &&
           latestHtmlMapRef.current === map && componentSourceDraftsRef.current === drafts && documentNow() === html) return true
-      setError(t('The page changed while loading. Your edits were kept. Try again.'))
+      if (!silent) setError(t('The page changed while loading. Your edits were kept. Try again.'))
       return false
     }
   }
@@ -2791,7 +2792,8 @@ function SiteEditor() {
       }
       setError(t('Could not import: no usable design found in those files.'))
     } catch (err) {
-      if (canApply()) setError(t('Import failed: {error}', { error: err.message }))
+      // Where the page has moved on, the failure of an old request is no news of it.
+      if (canApply({ silent: true })) setError(t('Import failed: {error}', { error: err.message }))
     }
   }
 

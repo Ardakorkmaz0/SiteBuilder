@@ -216,6 +216,26 @@ describe('atomic Undo / Redo across canvas-to-HTML mode switches', () => {
     expect(useEditorStore.getState().schema.pages.map((p) => p.mode)).toEqual(['empty', 'empty'])
   }, 30000)
 
+  it.each(['html', 'json'])('says nothing on the page switched to when a slow %s import fails', async (extension) => {
+    await openCanvasEditor()
+    const failed = (read) => {
+      const file = { name: 'index.' + extension, text: vi.fn(() => read) }
+      const input = document.querySelector('input[type="file"][accept^=".' + extension + ',"]')
+      fireEvent.change(input, { target: { files: [file] } })
+      return waitFor(() => expect(file.text).toHaveBeenCalled(), SLOW)
+    }
+    let fail
+    await failed(new Promise((_, reject) => { fail = reject }))
+    await act(async () => { useEditorStore.getState().selectPage('page_about') })
+    await act(async () => { fail(new Error('The file could not be read')) })
+    expect(screen.queryByText(/The page changed while loading/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Import failed/)).not.toBeInTheDocument()
+
+    // On the page it was started from, a failed import still says so.
+    await act(async () => { await failed(Promise.reject(new Error('The file could not be read'))) })
+    expect(await screen.findByText('Import failed: The file could not be read', {}, SLOW)).toBeInTheDocument()
+  }, 30000)
+
   it.each([true, false])('confirms replacing an existing canvas and reports the save mode (automatic: %s)', async (automatic) => {
     localStorage.setItem('pwb_autosave_on_1', automatic ? '1' : '0')
     await openCanvasEditor()
