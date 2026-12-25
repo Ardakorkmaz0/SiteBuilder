@@ -33,6 +33,16 @@ export async function importWithRetry(factory, { retries = 1, delayMs = 1200 } =
   }
 }
 
+// React.lazy keeps a failure for good: drawn again, the part would fail again without
+// being asked for. Called once a failure is on the screen (ChunkErrorBoundary), so
+// that drawing the part asks for it anew; any earlier, it would be asked for without
+// end while there is no connection.
+const failed = new Set()
+export function renewFailedChunks() {
+  failed.forEach((renew) => renew())
+  failed.clear()
+}
+
 export function lazyChunk(factory) {
   let part = null
   let coming = null
@@ -40,11 +50,12 @@ export function lazyChunk(factory) {
     coming ||= importWithRetry(factory).then(
       (module) => { part = module.default; return module },
       // Asked for again, it is fetched again.
-      (error) => { coming = null; throw error },
+      (error) => { coming = null; failed.add(renew); throw error },
     )
     return coming
   }
-  const Later = lazy(preload)
+  let Later = lazy(preload)
+  const renew = () => { Later = lazy(preload) }
   // Later is never on the screen itself: by the time it can be drawn, the part
   // is there, and the one takes the other's place before anything is shown.
   const Chunk = (props) => createElement(part || Later, props)

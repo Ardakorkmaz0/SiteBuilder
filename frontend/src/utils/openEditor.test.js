@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../pages/EditorPage.jsx', () => ({ default: () => null }))
 vi.mock('../components/editor/HtmlWorkspace.jsx', () => ({ default: () => null }))
+vi.mock('../components/editor/SidebarPalette.jsx', () => ({ default: () => null }))
+vi.mock('../components/editor/AnimationPanel.jsx', () => ({ default: () => null }))
 vi.mock('../api/sites.js', () => ({ getSite: vi.fn() }))
 
 const site = (pages, extra = {}) => ({ id: 7, revision: 3, schema: { pages }, ...extra })
@@ -117,5 +119,43 @@ describe('the part of the editor that draws HTML pages', () => {
     window.matchMedia = vi.fn((query) => ({ matches: query === '(max-width: 767.98px)' }))
     await editor.readyToDraw(site([DOCUMENT]))
     expect(loaded()).toBe(false)
+  })
+})
+
+describe('the tab that the left panel was left on', () => {
+  const loaded = () => ({ components: editor.SidebarPalette.isLoaded(), animation: editor.AnimationPanel.isLoaded() })
+  const phone = (query) => ({ matches: query === '(max-width: 767.98px)' || query === '(max-width: 1023.98px)' })
+  const tablet = (query) => ({ matches: query === '(max-width: 1023.98px)' })
+
+  it.each([
+    ['components', { components: true, animation: false }],
+    ['animation', { components: false, animation: true }],
+    ['files', { components: false, animation: false }],
+    [null, { components: false, animation: false }],
+  ])('%s: only its own part comes with the editor\'s code', async (tab, parts) => {
+    if (tab) localStorage.setItem('pwb_rail_tab', tab)
+    // The site never answers: the part does not wait for it.
+    getSite.mockReturnValue(new Promise(() => {}))
+    await open('/editor/7')
+    await editor.railReady()
+    expect(loaded()).toEqual(parts)
+  })
+
+  it('is waited for before the editor is drawn', async () => {
+    localStorage.setItem('pwb_rail_tab', 'components')
+    await editor.readyToDraw(site([CANVAS]))
+    expect(loaded().components).toBe(true)
+  })
+
+  it('is not fetched where the panel is not on the screen', async () => {
+    localStorage.setItem('pwb_rail_tab', 'components')
+    for (const screen of [phone, tablet]) {
+      window.matchMedia = vi.fn(screen)
+      await editor.readyToDraw(site([CANVAS]))
+    }
+    window.matchMedia = vi.fn(() => ({ matches: false }))
+    localStorage.setItem('pwb_left_open', '0')
+    await editor.readyToDraw(site([CANVAS]))
+    expect(loaded()).toEqual({ components: false, animation: false })
   })
 })

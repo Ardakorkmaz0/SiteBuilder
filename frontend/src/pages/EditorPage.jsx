@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from 'react'
 import { flushSync } from 'react-dom'
 import { importWithRetry, isChunkLoadError, lazyChunk } from '../utils/lazyChunk.js'
 import { Link, useNavigate, useParams } from 'react-router-dom'
@@ -113,7 +113,8 @@ import {
   shouldRunEditorAutoSave,
 } from '../utils/editorLeave.js'
 import { projectSnapshot } from '../utils/projectSnapshot.js'
-import { HtmlWorkspace, readyToDraw, takeSite } from '../utils/openEditor.js'
+import { AnimationPanel, HtmlWorkspace, LEFT_RAIL_KEY, readyToDraw, SidebarPalette, takeSite } from '../utils/openEditor.js'
+import { whenIdle } from '../utils/whenIdle.js'
 import { readEditorRecovery, writeEditorRecovery } from '../utils/editorRecovery.js'
 import { aiWizardOffered, markAiWizardOffered } from '../utils/aiWizardOffer.js'
 import ScreenWait from '../components/ScreenWait.jsx'
@@ -138,6 +139,7 @@ import { useUiTheme } from '../ui/useUiTheme.js'
 import { escapeLayerOpen, useEscapeToClose } from '../ui/useEscapeToClose.js'
 import { moveInRadioGroup } from '../ui/radioGroupKeys.js'
 
+import ChunkErrorBoundary from '../components/ChunkErrorBoundary.jsx'
 import LiveVersionView from '../components/editor/LiveVersionView.jsx'
 import MobileEditorPreview from '../components/editor/MobileEditorPreview.jsx'
 
@@ -173,6 +175,10 @@ const CanvasPreview = lazyChunk(() => import('../components/editor/CanvasPreview
 const HtmlElementPanel = lazyChunk(() => import('../components/editor/HtmlElementPanel.jsx'))
 const CodeActivityOverlay = lazyChunk(() => import('../components/editor/CodeActivityOverlay.jsx'))
 const BrushControls = lazyChunk(() => import('../components/editor/BrushControls.jsx'))
+
+// One click away in most sessions: fetched once the editor is open and idle. Fetched
+// at the click, a part leaves its place empty for 300 ms at the least (see lazyChunk).
+const EARLY_PARTS = [CanvasPreview, SidebarPalette, HtmlElementPanel, AnimationPanel, BrushControls]
 
 // Turning an HTML page into canvas blocks, importing multi-file HTML bundles,
 // and creating starter HTML documents are only needed on demand.
@@ -755,7 +761,7 @@ function SiteEditor() {
   const isMobileEditor = useMediaQuery(MOBILE_EDITOR_QUERY, preserveHtmlBeforePhone)
   const isNarrow = useMediaQuery(NARROW_EDITOR_QUERY, preserveHtmlBeforePhone)
   const [deskLeftOpen, setDeskLeftOpen] = useState(() => {
-    try { return localStorage.getItem('pwb_left_open') !== '0' } catch { return true }
+    try { return localStorage.getItem(LEFT_RAIL_KEY) !== '0' } catch { return true }
   })
   const [deskRightOpen, setDeskRightOpen] = useState(() => {
     try { return localStorage.getItem('pwb_right_open') !== '0' } catch { return true }
@@ -780,9 +786,14 @@ function SiteEditor() {
     if (side === 'left') setDeskLeftOpen(open)
     else setDeskRightOpen(open)
     try {
-      localStorage.setItem(side === 'left' ? 'pwb_left_open' : 'pwb_right_open', open ? '1' : '0')
+      localStorage.setItem(side === 'left' ? LEFT_RAIL_KEY : 'pwb_right_open', open ? '1' : '0')
     } catch { /* ignore */ }
   }
+  useEffect(() => {
+    if (loading || loadFailed || isMobileEditor || !loadedSiteRef.current) return undefined
+    // One that cannot be had is asked for again when it is drawn, which says so.
+    return whenIdle(() => EARLY_PARTS.forEach((part) => { part.preload().catch(() => {}) }))
+  }, [loading, loadFailed, isMobileEditor])
   // Remember the active page + component surface per site, so a browser refresh
   // returns to exactly where the user left off (the HTML workspace's
   // view/edit/source + link sub-tool is persisted inside HtmlWorkspace itself).
@@ -2674,7 +2685,7 @@ function SiteEditor() {
       applyHtmlPage(currentPageId, emptyHtmlDocument(title || 'My Site', state.schema.theme, page?.language), { reseedWorkspace: true })
     } catch (err) {
       if (!isChunkLoadError(err)) throw err
-      setError(t('The page reader could not be loaded, so nothing was changed. Reload the page and try again.'))
+      setError(t('The empty HTML page could not be loaded, so nothing was changed. Check your connection and try again.'))
     }
   }
 
@@ -3450,7 +3461,7 @@ function SiteEditor() {
               </RailSlot>}
               {/* The workspace renders for EMPTY pages too — same toolbar and
                   chrome, with the starter card where the page would show. */}
-              <Suspense fallback={<PanelFallback />}>
+              <ChunkErrorBoundary fallback={<PanelFallback />}>
                 <HtmlWorkspace
                   key={`${currentPageId}:${workspaceSession}`}
                   ref={workspaceRef}
@@ -3541,7 +3552,7 @@ function SiteEditor() {
                   onBrushTarget={setBrushTarget}
                   onBrushUse={rememberBrushColor}
                 />
-              </Suspense>
+              </ChunkErrorBoundary>
               {/* Right rail in HTML mode: element properties when something
                   is selected in the edit iframe, site settings otherwise. */}
               {!aiWorkspaceOpen && <RailSlot
@@ -3569,7 +3580,7 @@ function SiteEditor() {
                   </div>
                   <div className="min-h-0 flex-1 overflow-hidden">
                     {htmlSelection ? (
-                      <Suspense fallback={null}>
+                      <ChunkErrorBoundary>
                         <HtmlElementPanel
                           info={htmlSelection}
                           viewport={isMobileDevice(htmlDevice) ? 'mobile' : 'pc'}
@@ -3584,7 +3595,7 @@ function SiteEditor() {
                           onMotionChange={(patch) => workspaceRef.current?.applyMotionToSelected?.(patch)}
                           onClose={() => workspaceRef.current?.clearSelection?.()}
                         />
-                      </Suspense>
+                      </ChunkErrorBoundary>
                     ) : (
                       <PropertiesPanel
                         htmlMode
@@ -3601,7 +3612,7 @@ function SiteEditor() {
               {/* Same handlers as the rail's panel: the spotlight is a bigger
                   window onto the element, not a second inspector. */}
               {!!spotlightElement && !!htmlSelection && (
-                <Suspense fallback={null}>
+                <ChunkErrorBoundary overlay onClose={() => setSpotlightElement(null)}>
                   <ElementSpotlight
                     open
                     element={spotlightElement}
@@ -3617,17 +3628,17 @@ function SiteEditor() {
                     onResetMobile={() => workspaceRef.current?.resetSelectedMobileStyles?.()}
                     onClose={() => setSpotlightElement(null)}
                   />
-                </Suspense>
+                </ChunkErrorBoundary>
               )}
               {!!shareElement && (
-                <Suspense fallback={null}>
+                <ChunkErrorBoundary overlay onClose={() => setShareElement(null)}>
                   <ShareComponentDialog
                     open
                     element={shareElement}
                     sourceSiteId={id}
                     onClose={() => setShareElement(null)}
                   />
-                </Suspense>
+                </ChunkErrorBoundary>
               )}
             </>
           ) : (
@@ -3859,7 +3870,7 @@ function SiteEditor() {
                   </span>
                 </div>
                 {canvasMode === 'edit' && brushMode && (
-                  <Suspense fallback={null}>
+                  <ChunkErrorBoundary onClose={() => setBrushMode(false)}>
                     <BrushControls
                       brushColor={brushColor}
                       brushTarget={brushTarget}
@@ -3867,7 +3878,7 @@ function SiteEditor() {
                       onColor={chooseBrushColor}
                       onTarget={setBrushTarget}
                     />
-                  </Suspense>
+                  </ChunkErrorBoundary>
                 )}
                 {/* Tap-to-place guidance banner (component mode). */}
                 {canvasMode === 'edit' && pendingPlace && (
@@ -3929,7 +3940,7 @@ function SiteEditor() {
                     onSpotlight={(id) => setSpotlightComponentId((current) => toggleSpotlightTarget(current, id))}
                   />
                 ) : canvasMode === 'view' || fullscreen ? (
-                  <Suspense fallback={<PanelFallback />}>
+                  <ChunkErrorBoundary fallback={<PanelFallback />}>
                     <CanvasPreview
                       // viewNonce is part of the key so every switch into View
                       // rebuilds the preview from scratch — that is what replays
@@ -3960,10 +3971,10 @@ function SiteEditor() {
                       onBrowserFaviconEdit={editBrowserFavicon}
                       onBrowserAddressChange={changeBrowserAddress}
                     />
-                  </Suspense>
+                  </ChunkErrorBoundary>
                 ) : (
                   <div className="studio-panel min-h-0 flex-1">
-                    <Suspense fallback={<PanelFallback />}>
+                    <ChunkErrorBoundary fallback={<PanelFallback />}>
                       <CodePanel
                         ref={codePanelRef}
                         htmlDrafts={componentSourceDrafts}
@@ -3972,7 +3983,7 @@ function SiteEditor() {
                         htmlMap={pageHtmlMap}
                         onApplyHtml={applyComponentSourceHtml}
                       />
-                    </Suspense>
+                    </ChunkErrorBoundary>
                   </div>
                 )}
                 </FullscreenStage>
@@ -3980,26 +3991,26 @@ function SiteEditor() {
                     DOM element — the properties panel inside it is the rail's
                     own, so an edit here is an edit there. */}
                 {!!spotlightComponentId && (
-                  <Suspense fallback={null}>
+                  <ChunkErrorBoundary overlay onClose={() => setSpotlightComponentId(null)}>
                     <ComponentSpotlight
                       open
                       componentId={spotlightComponentId}
                       onClose={() => setSpotlightComponentId(null)}
                     />
-                  </Suspense>
+                  </ChunkErrorBoundary>
                 )}
                 {/* What that last edit did to the page's code, typed out over
                     the canvas. Off in Source mode, where the file is already
                     on screen. */}
                 {liveCodeEnabled && canvasMode !== 'source' && !spotlightComponentId && (
-                  <Suspense fallback={null}>
+                  <ChunkErrorBoundary quiet>
                     <CodeActivityOverlay
                       pageId={currentPageId}
                       title={title}
                       holdMs={liveCodeHold}
                       onOpenSource={openLiveCodeSource}
                     />
-                  </Suspense>
+                  </ChunkErrorBoundary>
                 )}
               </div>
               {!aiWorkspaceOpen && canvasMode !== 'source' && <RailSlot
@@ -4032,7 +4043,7 @@ function SiteEditor() {
           )}
 
           {aiWorkspaceOpen && (
-            <Suspense fallback={null}>
+            <ChunkErrorBoundary overlay onClose={() => setAiOpen(false)}>
               <AiChatPanel
                 open
                 presentation="workspace"
@@ -4041,7 +4052,7 @@ function SiteEditor() {
                 currentHtml={siteHtml}
                 onApplyHtml={applyAiDocument}
               />
-            </Suspense>
+            </ChunkErrorBoundary>
           )}
 
           {dragOver && (
@@ -4066,7 +4077,7 @@ function SiteEditor() {
       </DndContext>
 
       {aiOn && aiOpen && effectiveAiPanelLayout === 'compact' && (
-        <Suspense fallback={null}>
+        <ChunkErrorBoundary overlay onClose={() => setAiOpen(false)}>
           <AiChatPanel
             open
             presentation="compact"
@@ -4075,11 +4086,11 @@ function SiteEditor() {
             currentHtml={siteHtml}
             onApplyHtml={applyAiDocument}
           />
-        </Suspense>
+        </ChunkErrorBoundary>
       )}
 
       {templateOpen && (
-        <Suspense fallback={null}>
+        <ChunkErrorBoundary overlay onClose={() => setTemplateOpen(false)}>
           <TemplatePicker
             open={templateOpen}
             title={title}
@@ -4087,11 +4098,11 @@ function SiteEditor() {
             onPick={pickTemplate}
             onClose={() => setTemplateOpen(false)}
           />
-        </Suspense>
+        </ChunkErrorBoundary>
       )}
 
       {controlCenterOpen && (
-        <Suspense fallback={null}>
+        <ChunkErrorBoundary overlay onClose={() => { setControlCenterOpen(false); setControlCenterFocus(''); setControlCenterTab('readiness') }}>
           <SiteControlCenter
             open={controlCenterOpen}
             focusField={controlCenterFocus}
@@ -4113,11 +4124,11 @@ function SiteEditor() {
             onHtmlContentChange={importHtmlIntoPage}
             onSchemaContentChange={applyManagedSchema}
           />
-        </Suspense>
+        </ChunkErrorBoundary>
       )}
 
       {aiOn && wizardOpen && (
-        <Suspense fallback={null}>
+        <ChunkErrorBoundary overlay onClose={() => setWizardOpen(false)}>
           <AiWizard
             open={wizardOpen}
             initialBrand={title === 'Untitled site' ? '' : title}
@@ -4125,28 +4136,28 @@ function SiteEditor() {
             onApply={applyWizardSite}
             onOpenTemplates={() => setTemplateOpen(true)}
           />
-        </Suspense>
+        </ChunkErrorBoundary>
       )}
 
       {notesOpen && (
-        <Suspense fallback={null}>
+        <ChunkErrorBoundary overlay onClose={() => setNotesOpen(false)}>
           <NotesPanel open={notesOpen} onClose={() => setNotesOpen(false)} />
-        </Suspense>
+        </ChunkErrorBoundary>
       )}
 
       {shortcutsOpen && (
-        <Suspense fallback={null}>
+        <ChunkErrorBoundary overlay onClose={() => setShortcutsOpen(false)}>
           <ShortcutsHelp onClose={() => setShortcutsOpen(false)} />
-        </Suspense>
+        </ChunkErrorBoundary>
       )}
       {tourOpen && (
-        <Suspense fallback={null}>
+        <ChunkErrorBoundary overlay onClose={() => setTourOpen(false)}>
           <EditorTour open={tourOpen} onClose={() => setTourOpen(false)} />
-        </Suspense>
+        </ChunkErrorBoundary>
       )}
 
       {historyOpen && (
-        <Suspense fallback={null}>
+        <ChunkErrorBoundary overlay onClose={() => setHistoryOpen(false)}>
           <HistoryPanel
             open={historyOpen}
             siteId={id}
@@ -4161,7 +4172,7 @@ function SiteEditor() {
             onSendLive={published ? sendHistoryVersionLive : undefined}
             liveAt={liveAt}
           />
-        </Suspense>
+        </ChunkErrorBoundary>
       )}
     </div>
   )

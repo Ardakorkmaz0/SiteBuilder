@@ -1,15 +1,12 @@
-import { Suspense, useState } from 'react'
+import { useState } from 'react'
 import { FolderIcon, LayersIcon, SparklesIcon } from '../icons.jsx'
 import { useLanguage } from '../../i18n/useLanguage.js'
-import { lazyChunk } from '../../utils/lazyChunk.js'
+import { AnimationPanel, RAIL_TAB_KEY, SidebarPalette } from '../../utils/openEditor.js'
+import ChunkErrorBoundary from '../ChunkErrorBoundary.jsx'
 
-// The component palette pulls in the whole variant library (every snippet,
-// its Turkish build, the section kit), and the motion panel its own tools.
-// The rail opens on Files in the editor, so neither is wanted at first: both
-// load when their tab is pointed at, focused or opened.
-const SidebarPalette = lazyChunk(() => import('./SidebarPalette.jsx'))
-const AnimationPanel = lazyChunk(() => import('./AnimationPanel.jsx'))
-
+// The rail opens on Files unless it was left on another tab (openEditor.js), so the
+// palette and the motion panel are not wanted at first. They load once the editor is
+// idle, or when their tab is pointed at, focused or opened.
 function preloadTab(id) {
   const chunk = id === 'components' ? SidebarPalette : id === 'animation' ? AnimationPanel : null
   // A failed early fetch is retried when the tab is drawn; nothing to report here.
@@ -21,8 +18,6 @@ const TABS = [
   ['components', 'Components', LayersIcon],
   ['animation', 'Animation', SparklesIcon],
 ]
-
-const RAIL_TAB_KEY = 'pwb_rail_tab'
 
 // Keep all three editor destinations visible. The previous dropdown made every
 // switch a two-step action (open menu, then choose); these compact tabs restore
@@ -131,13 +126,13 @@ export default function Sidebar({ onPickComponent, onArmPlacement, onCollapse, f
           className="min-h-0 flex-1 overflow-y-auto p-3"
         >
           {showFiles ? filesPanel : (
-            <Suspense fallback={null}>
+            <ChunkErrorBoundary>
               <AnimationPanel html={htmlMotion} />
-            </Suspense>
+            </ChunkErrorBoundary>
           )}
         </div>
       ) : (
-        <Suspense
+        <ChunkErrorBoundary
           fallback={
             <div
               id={filesPanel ? 'editor-rail-panel' : undefined}
@@ -152,7 +147,7 @@ export default function Sidebar({ onPickComponent, onArmPlacement, onCollapse, f
             onPickComponent={onPickComponent}
             onArmPlacement={onArmPlacement}
           />
-        </Suspense>
+        </ChunkErrorBoundary>
       )}
     </aside>
   )

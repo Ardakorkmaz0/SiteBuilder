@@ -994,6 +994,8 @@ const BASE_TURKISH_TRANSLATIONS = {
   'Loading your themes…': 'Temalarınız yükleniyor…',
   'Save the colors and fonts above as your own theme, then use it on any of your sites.': 'Yukarıdaki renk ve yazı tiplerini kendi temanız olarak kaydedin, sonra istediğiniz sitenizde kullanın.',
   'Your saved themes could not be loaded.': 'Kayıtlı temalarınız yüklenemedi.',
+  'The empty HTML page could not be loaded, so nothing was changed. Check your connection and try again.': 'Boş HTML sayfası yüklenemedi, bu yüzden hiçbir şey değişmedi. Bağlantınızı kontrol edip yeniden deneyin.',
+  'This part of the editor could not be loaded. Your work is still here. Check your connection and try again. If that does not help, save your work and reload the page.': 'Editörün bu bölümü yüklenemedi. Çalışmanız yerinde duruyor. Bağlantınızı kontrol edip yeniden deneyin. Bu işe yaramazsa çalışmanızı kaydedip sayfayı yenileyin.',
   'The page reader could not be loaded, so nothing was changed. Reload the page and try again.': 'Sayfa okuyucusu yüklenemedi, bu yüzden hiçbir şey değişmedi. Sayfayı yenileyip yeniden deneyin.',
   'The theme could not be saved.': 'Tema kaydedilemedi.',
   'Delete the "{name}" theme': '"{name}" temasını sil',

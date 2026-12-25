@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useDraggable } from '@dnd-kit/core'
 import { DRAG_MIME } from '../../utils/htmlPlacement.js'
@@ -8,6 +8,7 @@ import { useLanguage } from '../../i18n/useLanguage.js'
 import { useEscapeToClose } from '../../ui/useEscapeToClose.js'
 import { notePaletteUse, noteRecentBlock, quickPicks, readPaletteUsage } from '../../utils/paletteQuick.js'
 import { lazyChunk } from '../../utils/lazyChunk.js'
+import ChunkErrorBoundary from '../ChunkErrorBoundary.jsx'
 import {
   ADDABLE_PALETTE_ITEMS,
   NATIVE_CANVAS_TYPES,
@@ -782,7 +783,7 @@ export default function SidebarPalette({ hasFiles, onPickComponent, onArmPlaceme
         />
       )}
       {libraryOpen && (
-        <Suspense fallback={null}>
+        <ChunkErrorBoundary overlay onClose={() => setLibraryOpen(false)}>
           <BlockLibrary
             key={libraryKey}
             initialCategory={libraryCategory}
@@ -791,7 +792,7 @@ export default function SidebarPalette({ hasFiles, onPickComponent, onArmPlaceme
             onPickComponent={onPickComponent}
             onArmPlacement={onArmPlacement}
           />
-        </Suspense>
+        </ChunkErrorBoundary>
       )}
     </>
   )

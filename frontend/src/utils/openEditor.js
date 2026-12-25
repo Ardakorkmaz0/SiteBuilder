@@ -5,7 +5,7 @@
 import { getSite } from '../api/sites.js'
 import { useAuthStore } from '../store/authStore.js'
 import { lazyChunk } from './lazyChunk.js'
-import { matchesQuery, MOBILE_EDITOR_QUERY } from './useMediaQuery.js'
+import { matchesQuery, MOBILE_EDITOR_QUERY, NARROW_EDITOR_QUERY } from './useMediaQuery.js'
 
 export const siteIdOf = (pathname) => /^\/editor\/([^/]+)\/?$/.exec(pathname)?.[1] || null
 
@@ -25,9 +25,31 @@ function askForSite(pathname) {
 
 export const EditorPage = lazyChunk(() => {
   askForSite(window.location.pathname)
+  railReady()
   return import('../pages/EditorPage.jsx')
 })
 export const HtmlWorkspace = lazyChunk(() => import('../components/editor/HtmlWorkspace.jsx'))
+// Two tabs of the left panel (Sidebar.jsx). The component palette pulls in the whole
+// variant library (every snippet, its Turkish build, the section kit), and the motion
+// panel its own tools.
+export const SidebarPalette = lazyChunk(() => import('../components/editor/SidebarPalette.jsx'))
+export const AnimationPanel = lazyChunk(() => import('../components/editor/AnimationPanel.jsx'))
+
+// The tab the left panel was left on, and whether it was left open.
+export const RAIL_TAB_KEY = 'pwb_rail_tab'
+export const LEFT_RAIL_KEY = 'pwb_left_open'
+
+// Resolves when the left panel can be drawn on the tab it opens on (or cannot be
+// had: drawing it says so). A narrow window opens with the panel out of the way.
+export function railReady() {
+  if (matchesQuery(MOBILE_EDITOR_QUERY) || matchesQuery(NARROW_EDITOR_QUERY)) return Promise.resolve()
+  let tab = null
+  try {
+    if (localStorage.getItem(LEFT_RAIL_KEY) !== '0') tab = localStorage.getItem(RAIL_TAB_KEY)
+  } catch { /* private mode: it opens on Files */ }
+  const part = tab === 'components' ? SidebarPalette : tab === 'animation' ? AnimationPanel : null
+  return part ? part.preload().then(() => {}, () => {}) : Promise.resolve()
+}
 
 // Both at once, before the app is drawn, where the address is the editor's:
 // resolves when its code is there (or cannot be had: drawing it says so).
@@ -65,5 +87,5 @@ export function readyToDraw(site, pageId) {
   const pages = site?.schema?.pages || []
   const page = pages.find((candidate) => candidate?.id === pageId) || pages[0]
   const html = isHtmlPage(page) || (page === pages[0] && page?.mode == null && !!site?.html?.trim())
-  return html ? fetchHtmlWorkspace() : Promise.resolve()
+  return Promise.all([html ? fetchHtmlWorkspace() : null, railReady()])
 }
