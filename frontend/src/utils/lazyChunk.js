@@ -23,13 +23,35 @@ export function isChunkLoadError(error) {
   return CHUNK_ERROR.test(String(error.message || error))
 }
 
-export async function importWithRetry(factory, { retries = 1, delayMs = 1200 } = {}) {
+// Some browsers (Chromium 153 is one) remember that an address failed for as long as
+// the page is open: import() of it fails again at once, with no request. The same file
+// under another address is asked for. Null where the browser does not name the address.
+let tries = 0
+function otherAddress(error) {
+  const named = /dynamically imported module:\s*(https?:\/\/\S+)/i.exec(String(error?.message || ''))?.[1]
+  if (!named) return null
+  const url = new URL(named)
+  if (url.origin !== window.location.origin) return null
+  tries += 1
+  url.searchParams.set('again', `${Date.now().toString(36)}-${tries}`)
+  return url.href
+}
+
+export async function importWithRetry(factory, { delayMs = 1200, importUrl = (url) => import(/* @vite-ignore */ url) } = {}) {
   try {
     return await factory()
   } catch (error) {
-    if (retries <= 0 || !isChunkLoadError(error)) throw error
-    await new Promise((resolve) => setTimeout(resolve, delayMs))
-    return importWithRetry(factory, { retries: retries - 1, delayMs })
+    if (!isChunkLoadError(error)) throw error
+  }
+  await new Promise((resolve) => setTimeout(resolve, delayMs))
+  // Its own address first: under another one, a part that is also imported by its own
+  // elsewhere would be there twice.
+  try {
+    return await factory()
+  } catch (error) {
+    const other = isChunkLoadError(error) && otherAddress(error)
+    if (!other) throw error
+    return importUrl(other)
   }
 }
 

@@ -5,11 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 
-const net = vi.hoisted(() => ({ down: false, updateSite: null }))
+const net = vi.hoisted(() => ({ down: false, wait: null, refused: 0, updateSite: null }))
 vi.mock('../utils/lazyChunk.js', async (original) => {
   const actual = await original()
   const over = (factory) => () => (net.down
-    ? Promise.reject(new TypeError('Failed to fetch dynamically imported module: https://sitebuilt.app/assets/part.js'))
+    ? Promise.resolve(net.wait).then(() => {
+      net.refused += 1
+      throw new TypeError('Failed to fetch dynamically imported module: https://sitebuilt.app/assets/part.js')
+    })
     : factory())
   return {
     ...actual,
@@ -37,7 +40,7 @@ const SITE = {
   id: 1, title: 'Offline', slug: 'offline', revision: 1, published: false, category: 'other', tags: [], html: '', site_options: {},
   schema: { theme: {}, pages: [{ id: 'page_home', name: 'Home', mode: 'empty', components: [
     { id: 'cmp_1', type: 'heading', props: { text: 'As it was saved', tag: 'h1' }, styles: {}, layout: { x: 20, y: 20, w: 320, h: 60 } },
-  ] }] },
+  ] }, { id: 'page_about', name: 'About', mode: 'empty', components: [] }] },
 }
 const failed = () => screen.findByText(/^This part of the editor could not be loaded/, {}, SLOW)
 const button = (name) => screen.getByRole('button', { name, exact: true })
@@ -62,6 +65,8 @@ beforeEach(async () => {
   </MemoryRouter></LanguageProvider></UiThemeProvider>)
   await screen.findByText('As it was saved', {}, SLOW)
   net.down = true
+  net.wait = null
+  net.refused = 0
   await act(async () => { useEditorStore.getState().updateProps('cmp_1', { text: 'Not saved yet' }) })
 })
 afterEach(() => {
@@ -123,5 +128,20 @@ describe('a part of the editor that cannot be loaded', () => {
     expect(screen.queryByText(/page reader/)).not.toBeInTheDocument()
     expect(useEditorStore.getState().schema.pages[0].mode).toBe('empty')
     expect(screen.getByText('Not saved yet')).toBeInTheDocument()
+  }, 30000)
+
+  it('says nothing of an empty HTML page on the page switched to meanwhile', async () => {
+    let refuse
+    net.wait = new Promise((resolve) => { refuse = resolve })
+    fromMenu('Start blank HTML')
+    await act(async () => { useEditorStore.getState().selectPage('page_about') })
+    await act(async () => {
+      refuse()
+      // Asked for once more before it is given up.
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    })
+    expect(net.refused).toBe(2)
+    expect(screen.queryByText(/^The empty HTML page could not be loaded/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/^The page changed while loading/)).not.toBeInTheDocument()
   }, 30000)
 })

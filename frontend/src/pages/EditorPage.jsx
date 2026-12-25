@@ -2685,7 +2685,8 @@ function SiteEditor() {
       applyHtmlPage(currentPageId, emptyHtmlDocument(title || 'My Site', state.schema.theme, page?.language), { reseedWorkspace: true })
     } catch (err) {
       if (!isChunkLoadError(err)) throw err
-      setError(t('The empty HTML page could not be loaded, so nothing was changed. Check your connection and try again.'))
+      // Where the page has moved on, the failure of an old request is no news of it.
+      if (canApply({ silent: true })) setError(t('The empty HTML page could not be loaded, so nothing was changed. Check your connection and try again.'))
     }
   }
 
@@ -3870,7 +3871,7 @@ function SiteEditor() {
                   </span>
                 </div>
                 {canvasMode === 'edit' && brushMode && (
-                  <ChunkErrorBoundary onClose={() => setBrushMode(false)}>
+                  <ChunkErrorBoundary overlay onClose={() => setBrushMode(false)}>
                     <BrushControls
                       brushColor={brushColor}
                       brushTarget={brushTarget}

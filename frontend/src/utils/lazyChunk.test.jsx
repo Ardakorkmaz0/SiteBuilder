@@ -33,6 +33,29 @@ describe('a part of the app that cannot be loaded', () => {
     expect(broken).toHaveBeenCalledTimes(1)
   })
 
+  it('is asked for by another address where the browser remembers the failure of the first', async () => {
+    // As some browsers do for as long as the page is open: import() of the same
+    // address fails again at once, with no request.
+    const address = `${window.location.origin}/assets/NotesPanel-1a2b.js`
+    const remembered = vi.fn(async () => { throw new TypeError(`Failed to fetch dynamically imported module: ${address}`) })
+    const importUrl = vi.fn(async () => ({ default: 'ok' }))
+    await expect(importWithRetry(remembered, { delayMs: 0, importUrl })).resolves.toEqual({ default: 'ok' })
+    await expect(importWithRetry(remembered, { delayMs: 0, importUrl })).resolves.toEqual({ default: 'ok' })
+    const [first, second] = importUrl.mock.calls.map(([url]) => url)
+    expect(first).toMatch(new RegExp(`^${address}\\?again=.`))
+    expect(second).toMatch(new RegExp(`^${address}\\?again=.`))
+    expect(second).not.toBe(first)
+  })
+
+  it('is asked for by no address of another site, and not where the browser names none', async () => {
+    const importUrl = vi.fn()
+    for (const words of ['Failed to fetch dynamically imported module: https://elsewhere.test/part.js', 'Importing a module script failed.',
+      'Unable to preload CSS for /assets/part.css']) {
+      await expect(importWithRetry(async () => { throw new TypeError(words) }, { delayMs: 0, importUrl })).rejects.toThrow(words)
+    }
+    expect(importUrl).not.toHaveBeenCalled()
+  })
+
   it('shows "updated, reload" instead of "a problem", with no Try again', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     localStorage.setItem('pwb_language', 'en')

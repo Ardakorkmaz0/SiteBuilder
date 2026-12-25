@@ -1,6 +1,6 @@
 // A part of the editor that loads on demand, asked for with no connection. It used to
 // take the editor off the screen, with a reload as the only way on: the work not saved
-// yet went with it. Whether the browser asks for the part again is the browser's to say.
+// yet went with it.
 // Only the part's own requests fail here: with the whole connection gone and back, the
 // development server's client reloads the page by itself.
 import { test, expect, api } from './support.js'
@@ -23,9 +23,13 @@ test('a panel that cannot be loaded leaves the editor and its unsaved work, and 
 
     const isPart = (url) => url.pathname === '/src/components/editor/NotesPanel.jsx'
     let refused = 0
+    let connected = false
     await page.route(isPart, async (route) => {
+      // Some browsers remember that an address failed for as long as the page is open,
+      // and never ask for it again. So the first address goes on failing here, in all.
+      if (connected && new URL(route.request().url()).searchParams.has('again')) return route.continue()
       refused += 1
-      await route.abort('internetdisconnected')
+      return route.abort('internetdisconnected')
     })
     await page.getByTitle('More actions').click()
     await page.getByRole('button', { name: 'Notes', exact: true }).click()
@@ -33,9 +37,10 @@ test('a panel that cannot be loaded leaves the editor and its unsaved work, and 
     await expect(missing).toBeVisible()
     await expect(title).toHaveValue('Not saved yet')
 
-    // Asked for twice before it was given up (importWithRetry).
-    expect(refused).toBe(2)
-    await page.unroute(isPart)
+    // Asked for by its own address and by another before it was given up: twice, or
+    // three times where the browser asks for its own address again (importWithRetry).
+    expect([2, 3]).toContain(refused)
+    connected = true
     await missing.getByRole('button', { name: 'Try again' }).click({ timeout: 10_000 })
     await expect(page.getByRole('button', { name: 'Close notes' })).toBeVisible()
     await expect(missing).toHaveCount(0)
