@@ -123,23 +123,31 @@ function watchWork(win) {
   // they end. Only those need to play during a press. The event bubbles: a page
   // may listen on what is around the element, the document or the window.
   const onEnd = new WeakSet()
+  const hearsEnd = (at) => onEnd.has(at) || typeof at.onanimationend === 'function'
   const listen = win.EventTarget.prototype.addEventListener
   win.EventTarget.prototype.addEventListener = function register(type, ...args) {
     if (type === 'animationend') onEnd.add(this || win)
     return listen.call(this, type, ...args)
   }
+  // Which of them the page has been told of in this press. An animation is over
+  // before that: the news comes with the next frame, late on a busy computer.
+  let ends = new Map()
+  listen.call(win, 'animationend', ({ target, animationName }) => {
+    ends.set(target, [...(ends.get(target) || []), animationName])
+  }, true)
   win.__pwbWork = {
-    begin: () => { last += 1; held = last; press = last; return last },
+    begin: () => { last += 1; held = last; press = last; ends = new Map(); return last },
     end: (of) => {
       if (held === of) held = 0
       if (press === of) press = 0
     },
     busy: (of) => (open.get(of) || 0) > 0,
     listensForEnd: (el) => {
-      const hears = (at) => onEnd.has(at) || typeof at.onanimationend === 'function'
-      for (let at = el; at; at = at.parentNode || at.host) if (hears(at)) return true
-      return hears(win)
+      for (let at = el; at; at = at.parentNode || at.host) if (hearsEnd(at)) return true
+      return hearsEnd(win)
     },
+    toldOfEnd: ({ effect, animationName }) => !!ends.get(effect.target)?.includes(animationName),
+    listensInside: (el) => [...el.getElementsByTagName('*')].some(hearsEnd),
     news: (of, changed) => told === of || (watches && changed),
     turn,
     frame,
@@ -1105,7 +1113,7 @@ function readPage(token, frameWindow) {
       // Entrance effects are read as they stand once they have played.
       const still = doc.createElement('style')
       const probing = `:where([${entranceProbe}],[${entranceProbe}] *)`
-      still.textContent = `:not(${probing}):not(:where([${playing}])),*::before,*::after{animation:none!important}${probing}{display:none!important}html,*,*::before,*::after{transition:none!important;scroll-behavior:auto!important}`
+      still.textContent = `:not(${probing}):not(:where([${playing}],[${playing}] *)),*::before,*::after{animation:none!important}${probing}{display:none!important}html,*,*::before,*::after{transition:none!important;scroll-behavior:auto!important}`
       doc.head?.appendChild(still)
       await Promise.race([doc.fonts?.ready || Promise.resolve(), settle(4000)])
       await Promise.race([
@@ -1307,7 +1315,7 @@ function readPage(token, frameWindow) {
     const holdsState = chapterCheck()
     for (const [el, look] of revealedLooks) {
       if (holdsState(el)) continue
-      if (look.className && el.getAttribute('class') !== look.className) {
+      if (typeof look.className === 'string' && (el.getAttribute('class') || '') !== look.className) {
         el.setAttribute('class', look.className)
       }
       if (look.text && el.children.length === 0 && !(el.textContent || '').trim()) {
@@ -1442,7 +1450,8 @@ function readPage(token, frameWindow) {
   const recordRevealed = (shown, records) => {
     for (const part of shown) {
       for (const el of [part, ...part.querySelectorAll('*')]) {
-        if (el.hasAttribute('class')) lookOf(el).className = el.getAttribute('class')
+        // A part may be opened by taking its class away.
+        if (el === part || el.hasAttribute('class')) lookOf(el).className = el.getAttribute('class') || ''
         readRevealed(el, true)
       }
     }
@@ -1531,23 +1540,27 @@ function readPage(token, frameWindow) {
         }
         return seen.shown.length + seen.hidden.length > 0
       }
-      // Let a class-triggered animation deliver its own end event. The
-      // rest of the page stays frozen for a stable reading.
+      // Let a class-triggered animation deliver its own end event, on the element
+      // or on what is inside it (.open .card). The rest of the page stays frozen for
+      // a stable reading.
       const animated = new Set()
       if (work && log.length > mark) {
         for (const record of log.slice(mark)) {
           const el = record.target
           if (record.type === 'attributes' && WATCHED.includes(record.attributeName) &&
-              typeof el.getAnimations === 'function' && work.listensForEnd(el) &&
-              el.getAttribute(record.attributeName) !== record.oldValue) animated.add(el)
+              typeof el.getAnimations === 'function' && !animated.has(el) &&
+              el.getAttribute(record.attributeName) !== record.oldValue &&
+              (work.listensForEnd(el) || work.listensInside(el))) animated.add(el)
         }
       }
       for (const el of animated) el.setAttribute(playing, '')
-      const moving = [...animated].flatMap((el) => el.getAnimations())
-        .filter((a) => a.animationName && a.effect?.getComputedTiming().endTime <= 350)
+      const moving = [...animated].flatMap((el) => el.getAnimations({ subtree: true }))
+        .filter((a) => a.animationName && a.effect?.getComputedTiming().endTime <= 350 && work.listensForEnd(a.effect.target))
       // A press can show one part immediately and a second one later.
       // Finish its short pending work before observing the next button.
-      for (let waited = 0; waited < 355 && (work?.busy(of) || moving.some((a) => a.playState === 'running'));) {
+      // An animation that the page waits for is given the time a busy computer takes.
+      const goesOn = (a) => a.playState === 'running' || (a.playState === 'finished' && !work.toldOfEnd(a))
+      for (let waited = 0; (waited < 355 && work?.busy(of)) || (waited < 1500 && moving.some(goesOn));) {
         const step = waited ? 25 : 5
         await settle(step)
         waited += step

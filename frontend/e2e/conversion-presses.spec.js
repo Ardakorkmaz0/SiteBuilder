@@ -165,6 +165,18 @@ test('an animation that ends is noticed whatever the stylesheets are, and wherev
   expect(new Set(sheets)).toEqual(new Set(['/imported.css', '/linked.css']))
 })
 
+test('an animation that a class on the box around it starts is noticed when it ends', async ({ page: tab }) => {
+  for (const place of ["document.getElementById('probe')", "document.getElementById('box')", 'document']) {
+    const { schema } = await convertFidelityPage(tab, page(
+      `${place}.addEventListener('animationend', () => { document.querySelector('p').hidden = false })
+       document.querySelector('button').onclick = () => { document.getElementById('box').className = 'go' }`,
+      '<button>First</button><p hidden>Explanation</p><div id="box"><div><div id="probe">Animation</div></div></div>',
+      '<style>@keyframes fade { from { opacity:.9 } to { opacity:1 } } .go #probe { animation:fade 120ms linear }</style>',
+    ))
+    expect(doings(schema), place).toEqual({ First: ['show Explanation'] })
+  }
+})
+
 test('a nested action does not change what another button does on first visit', async ({ page: tab }) => {
   const { schema } = await convertFidelityPage(tab, page(
     `const at = (id) => document.getElementById(id)
@@ -435,6 +447,23 @@ test('an answer that is itself what a choice opens is its own for each choice', 
     ))
     expect(await readings(tab, html, ['Short', 'Long', 'Close']), how).toEqual(['Short Long Close', 'Short Long Close Short answer',
       'Short Long Close Long answer', 'Short Long Close'])
+  }
+})
+
+test('a part opened by taking its class away looks as it does without the class', async ({ page: tab }) => {
+  for (const open of ["part.className = ''", "part.removeAttribute('class')"]) {
+    const { schema } = await convertFidelityPage(tab, page(
+      `const open = (part) => { ${open} }
+       const answer = document.getElementById('answer')
+       document.querySelectorAll('.pick').forEach((button) => { button.onclick = () => { open(answer); answer.textContent = button.textContent + ' answer' } })
+       document.getElementById('more').onclick = () => open(document.getElementById('rest'))`,
+      `<button class="pick">Short</button> <button class="pick">Long</button> <button id="more">More</button>
+       <p id="answer" class="shut">Placeholder</p><p id="rest" class="shut">The rest</p>`,
+      '<style>.shut { display: none; color: rgb(150, 150, 150) }</style>',
+    ))
+    const blocks = all(schema.pages[0].components)
+    const colors = ['Short answer', 'Long answer', 'The rest'].map((text) => blocks.find((c) => c.props.text === text).styles.color)
+    expect(colors, open).toEqual(['rgb(0, 0, 0)', 'rgb(0, 0, 0)', 'rgb(0, 0, 0)'])
   }
 })
 
