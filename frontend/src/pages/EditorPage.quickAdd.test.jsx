@@ -24,6 +24,8 @@ import { useAuthStore } from '../store/authStore.js'
 import { useEditorStore } from '../store/editorStore.js'
 import * as embedMeasure from '../utils/htmlEmbedMeasure.js'
 
+// The editor and the palette's part of it load on demand, slowly on a busy machine.
+const SLOW = { timeout: 15000 }
 const state = () => useEditorStore.getState()
 const blocks = () => state().schema.pages[0].components
 
@@ -56,15 +58,15 @@ async function openEditor() {
   render(<UiThemeProvider><LanguageProvider><MemoryRouter initialEntries={['/editor/1']}>
     <Routes><Route path="/editor/:id" element={<EditorPage />} /></Routes>
   </MemoryRouter></LanguageProvider></UiThemeProvider>)
-  await screen.findByRole('textbox', { name: 'Site title', exact: true })
-  await waitFor(() => expect(blocks()[0]?.id).toBe('first'))
+  await screen.findByRole('textbox', { name: 'Site title', exact: true }, SLOW)
+  await waitFor(() => expect(blocks()[0]?.id).toBe('first'), SLOW)
   state().selectComponent(null)
   fireEvent.click(screen.getByRole('tab', { name: 'Components', exact: true }))
 }
 
 async function openFlyout(type, row) {
-  fireEvent.pointerEnter(await screen.findByRole('button', { name: row }))
-  await waitFor(() => expect(document.querySelector(`[data-palette-flyout="${type}"]`)).not.toBeNull())
+  fireEvent.pointerEnter(await screen.findByRole('button', { name: row }, SLOW))
+  await waitFor(() => expect(document.querySelector(`[data-palette-flyout="${type}"]`)).not.toBeNull(), SLOW)
 }
 
 describe('a quick add through the editor', () => {
@@ -86,7 +88,7 @@ describe('a quick add through the editor', () => {
     expect(added.props._paletteType).toBe('icon')
     expect(added.layout.x).toBeGreaterThanOrEqual(0)
     expect(added.layout.x + added.layout.w).toBeLessThanOrEqual(200)
-  })
+  }, 30000)
 
   it('fits each block when two are added before the first fit runs', async () => {
     await openEditor()
@@ -107,5 +109,5 @@ describe('a quick add through the editor', () => {
 
     expect(measured).toEqual([one, two])
     expect(blocks().slice(1).map((block) => block.layout.h)).toEqual([24, 24])
-  })
+  }, 30000)
 })

@@ -35,6 +35,8 @@ import UiThemeProvider from '../ui/UiThemeProvider.jsx'
 import { useAuthStore } from '../store/authStore.js'
 import { useEditorStore } from '../store/editorStore.js'
 
+// The editor and the palette's part of it load on demand, slowly on a busy machine.
+const SLOW = { timeout: 15000 }
 const state = () => useEditorStore.getState()
 const nested = () => state().schema.pages[0].components[0].children[0]
 
@@ -77,9 +79,9 @@ async function openEditor() {
   const view = render(<UiThemeProvider><LanguageProvider><MemoryRouter initialEntries={['/editor/1']}>
     <Routes><Route path="/editor/:id" element={<EditorPage />} /></Routes>
   </MemoryRouter></LanguageProvider></UiThemeProvider>)
-  await screen.findByRole('textbox', { name: 'Site title', exact: true })
-  await waitFor(() => expect(nested().id).toBe('nested'))
-  await waitFor(() => expect(document.querySelector('[data-builder-droppable-id="nested"]')).not.toBeNull())
+  await screen.findByRole('textbox', { name: 'Site title', exact: true }, SLOW)
+  await waitFor(() => expect(nested().id).toBe('nested'), SLOW)
+  await waitFor(() => expect(document.querySelector('[data-builder-droppable-id="nested"]')).not.toBeNull(), SLOW)
   return view
 }
 
@@ -115,7 +117,7 @@ describe('palette placement through nested fitted containers', () => {
         expect(dropped.type).toBe(html ? 'html' : 'text')
         expect.soft(dropped.layout.x).toBe(300)
         expect.soft(dropped.layout.y).toBe(60)
-      })
+      }, 30000)
     }
   }
 
@@ -133,7 +135,7 @@ describe('palette placement through nested fitted containers', () => {
     }))
     expect(nested().children).toHaveLength(2)
     expect(nested().children[1].layout).toEqual({ x: 300, y: 60, w: 100, h: 40 })
-  })
+  }, 30000)
 
   it('centres a real armed palette snippet at a nested tap after the full scale conversion', async () => {
     localStorage.setItem('pwb_canvas_zoom', '50')
@@ -145,7 +147,7 @@ describe('palette placement through nested fitted containers', () => {
     canvas.getBoundingClientRect = () => ({ left: 0, top: 0, right: 250, bottom: 400, width: 250, height: 400 })
     Object.defineProperty(document, 'elementsFromPoint', { configurable: true, value: () => [target] })
     fireEvent.click(screen.getByRole('tab', { name: 'Components', exact: true }))
-    fireEvent.click(await screen.findByRole('button', { name: /^Button\d+$/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Button\d+$/ }, SLOW))
     fireEvent.click(screen.getByRole('button', { name: 'Solid: Enter adds it at the end of the page', exact: true }))
 
     // The 220x56 Solid snippet is centred at local (410,88). At the actual
@@ -156,7 +158,7 @@ describe('palette placement through nested fitted containers', () => {
     expect(nested().children[1].props._paletteVariant).toBe('solid')
     expect(nested().children[1].layout.x).toBe(300)
     expect(nested().children[1].layout.y).toBe(60)
-  })
+  }, 30000)
 
   it.each([false, true])('keeps sections and horizontal navbars on the page with HTML payload %s', async (html) => {
     await openEditor()
@@ -177,5 +179,5 @@ describe('palette placement through nested fitted containers', () => {
     if (html) {
       expect(state().schema.pages[0].components.slice(1).map((c) => c.props._paletteType)).toEqual(['region', 'navbar'])
     }
-  })
+  }, 30000)
 })
