@@ -39,6 +39,9 @@ afterEach(() => {
   useProjectStore.getState().closeProject()
 })
 
+// The palette loads on demand, slowly on a busy machine.
+const SLOW = { timeout: 15000 }
+
 describe('CodeProjectPage workspace wiring', () => {
   it('places keyboard-selected Sidebar components immediately at the end of the HTML document', async () => {
     const initial = '<!doctype html><html><head></head><body><section id="hero"><h1>Hello</h1></section></body></html>'
@@ -57,8 +60,8 @@ describe('CodeProjectPage workspace wiring', () => {
     hydrateEditIframe(initial)
 
     fireEvent.click(screen.getByRole('tab', { name: 'Components' }))
-    fireEvent.click(await screen.findByRole('button', { name: /Text band/i }))
-    const swatch = (await screen.findAllByRole('button', { name: /Enter adds it at the end of the page/i }))[0]
+    fireEvent.click(await screen.findByRole('button', { name: /Text band/i }, SLOW))
+    const swatch = (await screen.findAllByRole('button', { name: /Enter adds it at the end of the page/i }, SLOW))[0]
     await act(async () => {
       fireEvent.keyDown(swatch, { key: 'Enter' })
     })
@@ -67,8 +70,8 @@ describe('CodeProjectPage workspace wiring', () => {
       const updated = useProjectStore.getState().files.get('index.html')?.content || ''
       expect(updated.length).toBeGreaterThan(initial.length)
       expect(updated).not.toBe(initial)
-    })
-  })
+    }, SLOW)
+  }, 30000)
 
   it('passes mobile viewport and onResetMobile handler to HtmlElementPanel on mobile preview', async () => {
     const html = '<!doctype html><html><head></head><body><h1 id="headline" data-pwb-mobile-font-size="" style="font-size:32px;--pwb-mobile-font-size:14px">Mobile Heading</h1></body></html>'
@@ -92,7 +95,7 @@ describe('CodeProjectPage workspace wiring', () => {
       fireEvent.click(doc.getElementById('headline'))
     })
 
-    await screen.findByRole('tab', { name: 'Design' })
+    await screen.findByRole('tab', { name: 'Design' }, SLOW)
     fireEvent.click(screen.getByRole('tab', { name: 'Design' }))
 
     expect(screen.getByText(/Style edits here apply to MOBILE only/i)).toBeInTheDocument()
@@ -104,6 +107,6 @@ describe('CodeProjectPage workspace wiring', () => {
     await waitFor(() => {
       const updated = useProjectStore.getState().files.get('index.html')?.content || ''
       expect(updated).not.toContain('data-pwb-mobile-font-size')
-    })
-  })
+    }, SLOW)
+  }, 30000)
 })

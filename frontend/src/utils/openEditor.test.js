@@ -137,8 +137,8 @@ describe('the tab that the left panel was left on', () => {
     // The site never answers: the part does not wait for it.
     getSite.mockReturnValue(new Promise(() => {}))
     await open('/editor/7')
-    await editor.railReady()
-    expect(loaded()).toEqual(parts)
+    // Asked for by opening the editor: nothing here asks for the part.
+    await vi.waitFor(() => expect(loaded()).toEqual(parts))
   })
 
   it('is waited for before the editor is drawn', async () => {
