@@ -120,11 +120,12 @@ function watchWork(win) {
   trackNews(win.IntersectionObserver?.prototype, 'observe')
   trackNews(win.ResizeObserver?.prototype, 'observe')
   // Most CSS animations only decorate a page. Some run an action when
-  // they end. Only those need to play during a press.
+  // they end. Only those need to play during a press. The event bubbles: a page
+  // may listen on what is around the element, the document or the window.
   const onEnd = new WeakSet()
   const listen = win.EventTarget.prototype.addEventListener
   win.EventTarget.prototype.addEventListener = function register(type, ...args) {
-    if (type === 'animationend' && this) onEnd.add(this)
+    if (type === 'animationend') onEnd.add(this || win)
     return listen.call(this, type, ...args)
   }
   win.__pwbWork = {
@@ -134,7 +135,11 @@ function watchWork(win) {
       if (press === of) press = 0
     },
     busy: (of) => (open.get(of) || 0) > 0,
-    listensForEnd: (el) => onEnd.has(el) || typeof el.onanimationend === 'function',
+    listensForEnd: (el) => {
+      const hears = (at) => onEnd.has(at) || typeof at.onanimationend === 'function'
+      for (let at = el; at; at = at.parentNode || at.host) if (hears(at)) return true
+      return hears(win)
+    },
     news: (of, changed) => told === of || (watches && changed),
     turn,
     frame,
@@ -1428,23 +1433,27 @@ function readPage(token, frameWindow) {
   // What a press has shown, as it reads then. What is inside a part stays as it read
   // when the part was first opened: the count of its steps goes on with them, and a
   // visitor who opens it finds the first.
+  const readRevealed = (el, opened) => {
+    const look = lookOf(el)
+    if (look.opened || el.children.length || !(el.textContent || '').trim()) return
+    look.text = el.textContent
+    look.opened = opened
+  }
   const recordRevealed = (shown, records) => {
-    const read = (el, opened) => {
-      const look = lookOf(el)
-      if (look.opened || el.children.length || !(el.textContent || '').trim()) return
-      look.text = el.textContent
-      look.opened = opened
-    }
     for (const part of shown) {
       for (const el of [part, ...part.querySelectorAll('*')]) {
         if (el.hasAttribute('class')) lookOf(el).className = el.getAttribute('class')
-        read(el, true)
+        readRevealed(el, true)
       }
     }
+    recordWritten(records)
+  }
+  // What a press has written beside the part it shows (a result): the last counts.
+  const recordWritten = (records) => {
     for (const record of records) {
       if (record.type !== 'characterData' && record.type !== 'childList') continue
       const el = record.target.nodeType === 1 ? record.target : record.target.parentElement
-      if (el && !el.closest?.('button, summary, [role="button"]')) read(el, false)
+      if (el && !el.closest?.('button, summary, [role="button"]')) readRevealed(el, false)
     }
   }
 
@@ -1525,7 +1534,7 @@ function readPage(token, frameWindow) {
       // Let a class-triggered animation deliver its own end event. The
       // rest of the page stays frozen for a stable reading.
       const animated = new Set()
-      if (work && frames?.size && log.length > mark) {
+      if (work && log.length > mark) {
         for (const record of log.slice(mark)) {
           const el = record.target
           if (record.type === 'attributes' && WATCHED.includes(record.attributeName) &&
@@ -1623,7 +1632,9 @@ function readPage(token, frameWindow) {
     const plan = new Map()
     // What each button showed the first time it was pressed.
     const brings = new Map()
-    const choiceTexts = new Map()
+    // The lines whose words a button changed as it opened its one part, each as it
+    // stood after that press.
+    const choiceLines = new Map()
     const idle = []
     const started = Date.now()
     let presses = 0
@@ -1640,6 +1651,23 @@ function readPage(token, frameWindow) {
       backTo(mark)
       if (readsOtherwise(now)) wordSwitches.add(button)
     }
+    // The smallest box around some words that a copy can stand under without moving
+    // anything sideways: a word inside a line, or a cell of a row, is part of what is
+    // around it. Null where that holds more than words: a copy of a button does nothing.
+    const lineOf = (el) => {
+      let line = el
+      for (; line && line !== doc.body; line = line.parentElement) {
+        const cs = win.getComputedStyle(line)
+        if (/^table-/.test(cs.display)) return null
+        if (/^(inline|contents|ruby)/.test(cs.display) || cs.float !== 'none') continue
+        const around = win.getComputedStyle(line.parentElement)
+        if (/flex$/.test(around.display) && !around.flexDirection.startsWith('column')) continue
+        if (/grid$/.test(around.display) && around.gridTemplateColumns.trim().includes(' ')) continue
+        break
+      }
+      return line && line !== doc.body && !line.querySelector(NOT_WORDS) ? line : null
+    }
+    const NOT_WORDS = 'a, button, summary, [role="button"], input, select, textarea, label, table, ul, ol, img, svg, math, canvas, video, audio, iframe, object, script, [onclick]'
     const learn = async (button) => {
       presses += 1
       const first = await press(button)
@@ -1649,13 +1677,21 @@ function readPage(token, frameWindow) {
       }
       brings.set(button, first.shown)
       if (first.shown.length === 1 && !first.hidden.length) {
+        const written = new Set()
         for (const record of log.slice(first.mark)) {
           if (record.type !== 'characterData' && record.type !== 'childList') continue
-          const el = record.target.nodeType === 1 ? record.target : record.target.parentElement
+          written.add(record.target.nodeType === 1 ? record.target : record.target.parentElement)
+        }
+        const lines = new Set()
+        for (const el of written) {
           if (!el?.matches('p, div, span, h1, h2, h3, h4, h5, h6') || el.children.length ||
-              el.closest('button, summary, [role="button"], a') || !el.textContent.trim()) continue
-          if (!choiceTexts.has(el)) choiceTexts.set(el, new Map())
-          choiceTexts.get(el).set(button, el.textContent)
+              el.closest('button, summary, [role="button"], a')) continue
+          lines.add(lineOf(el))
+        }
+        lines.delete(null)
+        for (const line of lines) {
+          if (!choiceLines.has(line)) choiceLines.set(line, new Map())
+          choiceLines.get(line).set(button, line.cloneNode(true))
         }
       }
       presses += 1
@@ -1767,7 +1803,7 @@ function readPage(token, frameWindow) {
     }
     const tried = new Set()
     const opening = buttons()
-    const switches = []
+    const later = []
     const visit = async (button, topLevel = false) => {
       if (tried.has(button) || out()) return
       tried.add(button)
@@ -1782,12 +1818,48 @@ function readPage(token, frameWindow) {
       const shut = parts.length > 0 && !parts.some(onScreen) && pressable(button)
         && allButtons().some((next) => !tried.has(next) && parts.some((part) => part.contains(next)))
       // Restoring the DOM cannot undo private script state. Learn the other
-      // visible buttons before revisiting a closed switch to press its children.
-      if (shut && topLevel) {
-        switches.push(button)
+      // visible buttons before pressing those that this one brought.
+      const fresh = buttons().filter((next) => !before.has(next) && !tried.has(next))
+      if (topLevel && (shut || fresh.length)) {
+        later.push({ button, shut, fresh, stand: shut ? null : standing(start) })
         return
       }
       await visitInside(button, before, shut)
+    }
+    // The page as the changes since `mark` have left it, to be put back once those
+    // changes are undone.
+    const standing = (mark) => {
+      flush()
+      const attributes = new Map()
+      const words = new Map()
+      for (const { type, target, attributeName } of log.slice(mark)) {
+        if (type === 'attributes') {
+          if (!attributes.has(target)) attributes.set(target, new Map())
+          attributes.get(target).set(attributeName, target.getAttribute(attributeName))
+        } else if (type === 'characterData') words.set(target, target.data)
+        else if (!target.children.length) words.set(target, target.textContent)
+      }
+      return () => {
+        for (const [target, values] of attributes) {
+          for (const [name, value] of values) {
+            if (value === target.getAttribute(name)) continue
+            if (value === null) target.removeAttribute(name)
+            else target.setAttribute(name, value)
+          }
+        }
+        for (const [target, text] of words) if (!target.children?.length && target.textContent !== text) target.textContent = text
+      }
+    }
+    // Opens again what a button that only opens showed: by pressing it, so that the
+    // page's script knows it too, or, where that does not show it (the page lets it
+    // open once, or another step came instead), by putting the page back as it was.
+    const openAgain = async ({ button, fresh, stand }, before) => {
+      if (pressable(button)) {
+        const { mark } = await press(button, true)
+        recordWritten(log.slice(mark))
+      }
+      if (fresh.every((next) => !next.isConnected || pressable(next)) && buttons().some((next) => !before.has(next) && !tried.has(next))) return
+      stand()
     }
     const visitInside = async (button, before, shut) => {
       if (shut) await press(button, true)
@@ -1816,11 +1888,25 @@ function readPage(token, frameWindow) {
       backTo(start)
       await visit(button, true)
     }
-    for (const button of switches) {
+    const within = new Map()
+    for (const visited of later) {
       if (out()) break
+      const { button, shut } = visited
       backTo(start)
-      if (pressable(button)) await visitInside(button, new Set(buttons()), true)
+      if (shut && !pressable(button)) continue
+      const before = new Set(buttons())
+      const learnt = new Set(plan.keys())
+      if (!shut) await openAgain(visited, before)
+      await visitInside(button, before, shut)
+      within.set(button, [...plan.keys()].filter((next) => !learnt.has(next)))
     }
+    // What is inside a part comes after the button that opens it, whenever it was
+    // learnt: pressed in turn, it is on the screen then (learnRivals).
+    const inside = new Set([...within.values()].flat())
+    const inTurn = [...plan].filter(([button]) => !inside.has(button))
+      .flatMap((entry) => [entry, ...(within.get(entry[0]) || []).map((next) => [next, plan.get(next)])])
+    plan.clear()
+    inTurn.forEach(([button, actions]) => plan.set(button, actions))
     // A button that did nothing may need something shown first: the steps
     // for "start over". The step-by-step buttons near it are pressed through.
     for (const button of idle) {
@@ -1851,36 +1937,63 @@ function readPage(token, frameWindow) {
     watch.disconnect()
     // Two choices can open the very same panel but replace its placeholder
     // and status with different words. Give each answer its own visibility
-    // key. Keep the initial text until a choice is made. Empty counters and
-    // step-by-step solutions still use their opening reading.
-    for (const [el, choices] of choiceTexts) {
+    // key. Keep the initial text until a choice is made. An empty line outside the
+    // panel (a counter, a result) and step-by-step solutions still use their
+    // opening reading.
+    for (const [line, choices] of choiceLines) {
       const buttons = [...choices.keys()]
-      const values = new Set(choices.values())
+      const wordsOf = (el) => `${el.className}\n${el.innerHTML}`
+      const values = new Set([...choices.values()].map(wordsOf))
       // Each choice hides all its alternatives. Bound this quadratic work
       // on generated quizzes with hundreds of possible answers.
-      if (values.size < 2 || values.size > 16 || !el.isConnected || el.children.length ||
-          !el.textContent.trim() || holdsState(el) || el.hasAttribute(KEY_ATTR)) continue
+      if (values.size < 2 || values.size > 16 || !line.isConnected || holdsState(line) || line.hasAttribute(KEY_ATTR)) continue
       const panel = brings.get(buttons[0])[0]
-      if (panel === el || !buttons.every((button) => brings.get(button)[0] === panel &&
-          plan.get(button)?.[0]?.do === 'show')) continue
-      const variants = new Map([[el.textContent, el]])
-      for (const text of values) {
-        if (variants.has(text)) continue
-        const copy = el.cloneNode(false)
-        copy.removeAttribute('id')
-        copy.textContent = text
+      if (!buttons.every((button) => brings.get(button)[0] === panel && plan.get(button)?.[0]?.do === 'show')) continue
+      const itself = panel === line
+      const empty = !line.textContent.trim()
+      if (!itself && (line.contains(panel) || (empty && !panel.contains(line)))) continue
+      // Something else opens the line with the words it had.
+      if (itself && [...plan].some(([button, actions]) => !choices.has(button) && actions.some((action) => action.do !== 'hide' && action.units.includes(line)))) continue
+      // The line itself stands for the words it opens with. One that is hidden until a
+      // choice is made has none to keep: it takes those of the first.
+      const variants = new Map()
+      if (itself) {
+        const [first] = choices.values()
+        line.replaceChildren(...first.cloneNode(true).childNodes)
+        lookOf(line).className = first.className
+        variants.set(wordsOf(first), line)
+      } else if (!empty) variants.set(wordsOf(line), line)
+      // What a choice wrote where there was nothing is in its own copy, not here.
+      for (const el of [line, ...line.querySelectorAll('*')]) if (revealedLooks.has(el)) delete lookOf(el).text
+      for (const words of choices.values()) {
+        if (variants.has(wordsOf(words))) continue
+        // Its id stays, as the page's rules may style it by that; the first of an id is
+        // the one that a link or a script finds.
+        const copy = words.cloneNode(true)
         copy.hidden = true
-        el.after(copy)
-        variants.set(text, copy)
+        line.after(copy)
+        variants.set(wordsOf(words), copy)
       }
-      for (const [button, text] of choices) {
+      const every = [...variants.values()]
+      for (const [button, words] of choices) {
         const actions = plan.get(button)
-        const chosen = variants.get(text)
-        actions[0].units = [...actions[0].units, chosen]
-        const others = [...variants.values()].filter((other) => other !== chosen)
+        const chosen = variants.get(wordsOf(words))
+        actions[0].units = [...actions[0].units.filter((el) => el !== line), chosen]
+        const others = every.filter((other) => other !== chosen)
         const hide = actions.find((action) => action.do === 'hide')
         if (hide) hide.units.push(...others)
         else actions.push({ do: 'hide', units: others })
+        // A copy comes in as the line did.
+        const entrances = itself && chosen !== line ? samples.get(line)?.get(button) : null
+        if (entrances?.has(line)) {
+          if (!samples.has(chosen)) samples.set(chosen, new Map())
+          samples.get(chosen).set(button, new Map([[chosen, entrances.get(line)]]))
+        }
+      }
+      if (!itself) continue
+      for (const [button, actions] of plan) {
+        if (choices.has(button)) continue
+        for (const action of actions) if (action.units.includes(line)) action.units = [...new Set([...action.units, ...every])]
       }
     }
     // A button that shows or hides a box of steps starts them over: the

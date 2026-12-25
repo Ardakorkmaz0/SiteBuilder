@@ -137,6 +137,34 @@ test('a CSS animation ending can reveal the part belonging to a button', async (
   expect(schema.pages[0].hiddenKeys).toContain(part.props.shownBy[0])
 })
 
+test('an animation that ends is noticed whatever the stylesheets are, and wherever it is listened for', async ({ page: tab }) => {
+  const sheets = []
+  await tab.route('https://sheets.test/**', async (route) => {
+    sheets.push(new URL(route.request().url()).pathname)
+    await route.fulfill({ body: 'p { letter-spacing: 0 }', contentType: 'text/css' })
+  })
+  const rule = '@keyframes fade { from { opacity:.9 } to { opacity:1 } } .go { animation:fade 120ms linear }'
+  const heads = {
+    'an imported sheet': `<style>@import url('https://sheets.test/imported.css'); ${rule}</style>`,
+    'a sheet of another origin': `<link rel="stylesheet" href="https://sheets.test/linked.css"><style>${rule}</style>`,
+    'its own sheet': `<style>${rule}</style>`,
+  }
+  const places = ["document.getElementById('probe')", 'probe.parentElement', 'document', 'window']
+  for (const [sheet, head] of Object.entries(heads)) {
+    for (const place of sheet === 'its own sheet' ? places : places.slice(0, 1)) {
+      const { schema } = await convertFidelityPage(tab, page(
+        `const probe = document.getElementById('probe')
+         ${place}.addEventListener('animationend', () => { document.querySelector('p').hidden = false })
+         document.querySelector('button').onclick = () => { probe.className = 'go' }`,
+        '<button>First</button><p hidden>Explanation</p><div><div id="probe">Animation</div></div>',
+        head,
+      ))
+      expect(doings(schema), `${sheet}, ${place}`).toEqual({ First: ['show Explanation'] })
+    }
+  }
+  expect(new Set(sheets)).toEqual(new Set(['/imported.css', '/linked.css']))
+})
+
 test('a nested action does not change what another button does on first visit', async ({ page: tab }) => {
   const { schema } = await convertFidelityPage(tab, page(
     `const at = (id) => document.getElementById(id)
@@ -149,6 +177,41 @@ test('a nested action does not change what another button does on first visit', 
      <button id="other">Other</button><p id="used" hidden>Used</p><p id="fresh" hidden>Fresh</p>`,
   ))
   expect(doings(schema)).toEqual({ Outer: ['toggle Details'], Inner: ['show Hint'], Other: ['show Fresh'] })
+})
+
+test('what is inside a part that a button only opens is tried after the other buttons', async ({ page: tab }) => {
+  // Pressed again it opens the part again, or the page lets it do so only once.
+  for (const open of ["at('panel').hidden = false", "if (!at('outer').done) at('panel').hidden = false; at('outer').done = true"]) {
+    const { schema } = await convertFidelityPage(tab, page(
+      `const at = (id) => document.getElementById(id)
+       let opened = false
+       at('outer').onclick = () => { ${open} }
+       at('inner').onclick = () => { opened = true; at('tip').hidden = false }
+       at('other').onclick = () => { at(opened ? 'used' : 'fresh').hidden = false }`,
+      `<button id="outer">Outer</button><div id="panel" hidden><p>Details</p>
+         <button id="inner">Inner</button><p id="tip" hidden>Hint</p></div>
+       <button id="other">Other</button><p id="used" hidden>Used</p><p id="fresh" hidden>Fresh</p>`,
+    ))
+    expect(doings(schema), open).toEqual({ Outer: ['show Details'], Inner: ['show Hint'], Other: ['show Fresh'] })
+  }
+})
+
+test('tabs inside a tab still take each other\'s place', async ({ page: tab }) => {
+  const { schema } = await convertFidelityPage(tab, page(
+    `const turn = (name) => document.querySelectorAll('.' + name + '-tab').forEach((button, i, tabs) => {
+       button.onclick = () => document.querySelectorAll('.' + name).forEach((part, j) => { part.hidden = i !== j })
+     })
+     turn('outer'); turn('inner')`,
+    `<button class="outer-tab">One</button><button class="outer-tab">Two</button><button class="outer-tab">Three</button>
+     <div class="outer" hidden><p>First</p></div>
+     <div class="outer" hidden><p>Second</p><button class="inner-tab">Left</button><button class="inner-tab">Right</button>
+       <p class="inner" hidden>On the left</p><p class="inner" hidden>On the right</p></div>
+     <div class="outer" hidden><p>Third</p></div>`,
+  ))
+  const does = doings(schema)
+  expect(does.Left).toEqual(['show On the left', 'hide On the right'])
+  expect(does.Right).toEqual(['show On the right', 'hide On the left'])
+  expect(does.Two).toEqual(['show Second', 'hide First, Third'])
 })
 
 test('the buttons inside a part that a switch opens and closes are learnt', async ({ page: tab }) => {
@@ -234,6 +297,30 @@ test('the app under the frame a page is read in can be used meanwhile', async ({
   await expect(name).toHaveValue('someone')
 })
 
+// The words the published page shows as it opens, and after each press in turn.
+const readings = (tab, html, presses) => tab.evaluate(async ({ source, presses }) => {
+  const frame = document.createElement('iframe')
+  const loaded = new Promise((resolve) => { frame.onload = resolve })
+  frame.style.cssText = 'width: 1280px; height: 800px'
+  frame.srcdoc = source.replace(/<link\b[^>]*>/gi, '')
+  document.body.appendChild(frame)
+  try {
+    await loaded
+    const doc = frame.contentDocument
+    const text = () => doc.body.innerText.replace(/\s+/g, ' ').trim()
+    const views = [text()]
+    for (const name of presses) {
+      const button = [...doc.querySelectorAll('[data-pwb-do]')].find((el) => el.textContent.trim() === name)
+      button.click()
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+      views.push(text())
+    }
+    return views
+  } finally {
+    frame.remove()
+  }
+}, { source: html, presses })
+
 test('two choices sharing a panel keep their own answer and status text', async ({ page: tab }) => {
   const { html } = await convertFidelityPage(tab, page(
     `document.querySelectorAll('button').forEach((button) => {
@@ -246,29 +333,109 @@ test('two choices sharing a panel keep their own answer and status text', async 
     `<button>Short</button> <button>Long</button>
      <div id="panel" hidden><p id="answer">Placeholder</p></div><p id="status">Idle</p>`,
   ))
-  const views = await tab.evaluate(async (source) => {
-    const frame = document.createElement('iframe')
-    const loaded = new Promise((resolve) => { frame.onload = resolve })
-    frame.srcdoc = source.replace(/<link\b[^>]*>/gi, '')
-    document.body.appendChild(frame)
-    try {
-      await loaded
-      const doc = frame.contentDocument
-      const text = () => doc.body.innerText.replace(/\s+/g, ' ').trim()
-      const views = [text()]
-      for (const choice of ['Short', 'Long', 'Short']) {
-        const button = [...doc.querySelectorAll('[data-pwb-do]')].find((el) => el.textContent.trim() === choice)
-        button.click()
-        await new Promise((resolve) => requestAnimationFrame(resolve))
-        views.push(text())
-      }
-      return views
-    } finally {
-      frame.remove()
-    }
-  }, html)
-  expect(views).toEqual(['Short Long Idle', 'Short Long Short answer Selected Short',
+  expect(await readings(tab, html, ['Short', 'Long', 'Short'])).toEqual(['Short Long Idle', 'Short Long Short answer Selected Short',
     'Short Long Long answer Selected Long', 'Short Long Short answer Selected Short'])
+})
+
+test('a word that a choice changes inside a line changes with its line', async ({ page: tab }) => {
+  const { html } = await convertFidelityPage(tab, page(
+    `document.querySelectorAll('button').forEach((button, i) => {
+       button.onclick = () => {
+         document.getElementById('panel').hidden = false
+         document.getElementById('status').textContent = button.textContent
+         document.getElementById('count').textContent = i + 1
+         document.getElementById('side').textContent = 'on ' + button.textContent
+       }
+     })`,
+    `<button>Short</button> <button>Long</button><div id="panel" hidden><p>Details</p></div>
+     <p>Status: <span id="status">Idle</span> (<span id="count">0</span> of 2)</p>
+     <div style="display: flex; gap: 8px"><span>Now</span><span id="side">off</span></div>`,
+  ))
+  expect(await readings(tab, html, ['Short', 'Long', 'Short'])).toEqual([
+    'Short Long Status: Idle (0 of 2) Now off',
+    'Short Long Details Status: Short (1 of 2) Now on Short',
+    'Short Long Details Status: Long (2 of 2) Now on Long',
+    'Short Long Details Status: Short (1 of 2) Now on Short',
+  ])
+})
+
+test('a line that holds more than words is not repeated for each choice', async ({ page: tab }) => {
+  const { html } = await convertFidelityPage(tab, page(
+    `document.querySelectorAll('.pick').forEach((button) => {
+       button.onclick = () => {
+         document.getElementById('panel').hidden = false
+         document.getElementById('status').textContent = button.textContent
+       }
+     })`,
+    `<button class="pick">Short</button> <button class="pick">Long</button><div id="panel" hidden><p>Details</p></div>
+     <div>Status: <span id="status">Idle</span> <button>Send</button></div>`,
+  ))
+  expect(await readings(tab, html, ['Long'])).toEqual(['Short Long Status: Idle', 'Short Long Details Status: Idle'])
+})
+
+test('each answer looks as the page styles it by its id', async ({ page: tab }) => {
+  const { schema } = await convertFidelityPage(tab, page(
+    `document.querySelectorAll('button').forEach((button) => {
+       button.onclick = () => {
+         document.getElementById('panel').hidden = false
+         document.getElementById('answer').textContent = button.textContent + ' answer'
+       }
+     })`,
+    '<button>Short</button> <button>Long</button><div id="panel" hidden><p id="answer">Placeholder</p></div>',
+    '<style>#answer { display: flex; color: rgb(200, 30, 30); font-size: 30px }</style>',
+  ))
+  const blocks = all(schema.pages[0].components)
+  for (const text of ['Short answer', 'Long answer']) {
+    const { styles, props } = blocks.find((c) => c.props.text === text)
+    expect([styles.color, styles.fontSize], text).toEqual(['rgb(200, 30, 30)', '30px'])
+    // The rule gives it a display of its own: it is off as the page opens all the same.
+    expect(schema.pages[0].hiddenKeys, text).toEqual(expect.arrayContaining(props.shownBy.slice(-1)))
+  }
+})
+
+test('an answer that is empty until a choice is made is its own for each choice', async ({ page: tab }) => {
+  const { html } = await convertFidelityPage(tab, page(
+    `document.querySelectorAll('button').forEach((button) => {
+       button.onclick = () => {
+         document.getElementById('panel').hidden = false
+         document.getElementById('answer').textContent = button.textContent + ' answer'
+       }
+     })`,
+    '<button>Short</button> <button>Long</button><div id="panel" hidden><p>Result</p><p id="answer"></p></div>',
+  ))
+  expect(await readings(tab, html, ['Short', 'Long', 'Short'])).toEqual(['Short Long', 'Short Long Result Short answer',
+    'Short Long Result Long answer', 'Short Long Result Short answer'])
+})
+
+test('a line that a choice completes is not complete before one is made', async ({ page: tab }) => {
+  const { html } = await convertFidelityPage(tab, page(
+    `document.querySelectorAll('button').forEach((button) => {
+       button.onclick = () => {
+         document.getElementById('panel').hidden = false
+         document.getElementById('result').textContent = button.textContent
+       }
+     })`,
+    '<button>Short</button> <button>Long</button><div id="panel" hidden><p>Details</p></div><p>Chosen: <span id="result"></span></p>',
+  ))
+  expect(await readings(tab, html, ['Short', 'Long'])).toEqual(['Short Long Chosen:', 'Short Long Details Chosen: Short', 'Short Long Details Chosen: Long'])
+})
+
+test('an answer that is itself what a choice opens is its own for each choice', async ({ page: tab }) => {
+  for (const [how, body, open, close] of [
+    ['hidden and empty', '<p id="answer" hidden></p>', 'answer.hidden = false', 'answer.hidden = true'],
+    ['hidden with words', '<p id="answer" hidden>Placeholder</p>', 'answer.hidden = false', 'answer.hidden = true'],
+    ['hidden by a class', '<p id="answer" class="shut">Placeholder</p>', "answer.className = ''", "answer.className = 'shut'"],
+  ]) {
+    const { html } = await convertFidelityPage(tab, page(
+      `const answer = document.getElementById('answer')
+       document.querySelectorAll('.pick').forEach((button) => { button.onclick = () => { ${open}; answer.textContent = button.textContent + ' answer' } })
+       document.getElementById('close').onclick = () => { ${close} }`,
+      `<button class="pick">Short</button> <button class="pick">Long</button> <button id="close">Close</button>${body}`,
+      '<style>.shut { display: none }</style>',
+    ))
+    expect(await readings(tab, html, ['Short', 'Long', 'Close']), how).toEqual(['Short Long Close', 'Short Long Close Short answer',
+      'Short Long Close Long answer', 'Short Long Close'])
+  }
 })
 
 test('a count of steps reads as it does when the steps are opened', async ({ page: tab }) => {
