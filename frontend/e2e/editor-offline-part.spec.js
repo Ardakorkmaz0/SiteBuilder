@@ -49,3 +49,28 @@ test('a panel that cannot be loaded leaves the editor and its unsaved work, and 
     await api(request, 'DELETE', `/sites/${id}/`)
   }
 })
+
+// Many parts of the editor import its own code by its first address, which such a
+// browser goes on refusing: under another address it would open with most of its
+// panels missing for good. There is no work to lose yet, so a reload is offered.
+test('an editor that cannot be loaded is not opened by another address', async ({ page, request }) => {
+  const created = await api(request, 'POST', '/sites/', { title: 'Before' })
+  expect(created.status).toBe(201)
+  const { id } = created.data
+  try {
+    const asked = []
+    await page.route((url) => url.pathname === '/src/pages/EditorPage.jsx', async (route) => {
+      const { searchParams } = new URL(route.request().url())
+      asked.push(searchParams.has('again') ? 'another' : 'its own')
+      return searchParams.has('again') ? route.continue() : route.abort('internetdisconnected')
+    })
+    await page.goto(`/editor/${id}`)
+    await expect(page.getByRole('button', { name: 'Reload the page' })).toBeVisible()
+    expect(new Set(asked)).toEqual(new Set(['its own']))
+    await page.unrouteAll()
+    await page.getByRole('button', { name: 'Reload the page' }).click()
+    await expect(page.getByRole('textbox', { name: 'Site title' })).toHaveValue('Before')
+  } finally {
+    await api(request, 'DELETE', `/sites/${id}/`)
+  }
+})

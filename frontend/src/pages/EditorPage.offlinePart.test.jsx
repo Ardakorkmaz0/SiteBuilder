@@ -16,10 +16,12 @@ vi.mock('../utils/lazyChunk.js', async (original) => {
     : factory())
   return {
     ...actual,
-    lazyChunk: (factory) => actual.lazyChunk(over(factory)),
+    lazyChunk: (factory, options) => actual.lazyChunk(over(factory), options),
     importWithRetry: (factory, options) => actual.importWithRetry(over(factory), { delayMs: 0, ...options }),
   }
 })
+// No part is fetched ahead: on a busy machine it would be there before the connection goes.
+vi.mock('../utils/whenIdle.js', () => ({ whenIdle: () => () => {} }))
 vi.mock('../api/sites.js', () => ({
   getSite: vi.fn(async () => structuredClone(SITE)),
   updateSite: (...args) => net.updateSite(...args),
@@ -120,6 +122,18 @@ describe('a part of the editor that cannot be loaded', () => {
     net.down = false
     fromMenu('Shortcuts')
     expect(await screen.findByRole('dialog', {}, SLOW)).toBeInTheDocument()
+  }, 30000)
+
+  it('says so over the editor for the brush, and Close puts the brush away', async () => {
+    fireEvent.click(screen.getByTitle('Canvas tools'))
+    fireEvent.click(screen.getByText('Brush'))
+    const words = await failed()
+    expect(screen.getByText('Brush tool: choose target + color, then click items')).toBeInTheDocument()
+    // Over the editor, not in the column that the canvas is in, which it would push down.
+    expect(words.closest('[role="alert"]').parentElement).toHaveClass('fixed')
+    fireEvent.click(button('Close'))
+    expect(screen.queryByText(/^This part of the editor could not be loaded/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Brush tool: choose target + color, then click items')).not.toBeInTheDocument()
   }, 30000)
 
   it('names the empty page, not the page reader, when an empty HTML page cannot be started', async () => {

@@ -27,7 +27,7 @@ export const EditorPage = lazyChunk(() => {
   askForSite(window.location.pathname)
   railReady()
   return import('../pages/EditorPage.jsx')
-})
+}, { again: false })
 export const HtmlWorkspace = lazyChunk(() => import('../components/editor/HtmlWorkspace.jsx'))
 // Two tabs of the left panel (Sidebar.jsx). The component palette pulls in the whole
 // variant library (every snippet, its Turkish build, the section kit), and the motion

@@ -26,6 +26,11 @@ export function isChunkLoadError(error) {
 // Some browsers (Chromium 153 is one) remember that an address failed for as long as
 // the page is open: import() of it fails again at once, with no request. The same file
 // under another address is asked for. Null where the browser does not name the address.
+//
+// It helps that part alone. Another part whose code imports this one by its own address
+// (BlockLibrary imports SidebarPalette) goes on failing in such a browser, and only a
+// reload helps there, as ChunkErrorBoundary says. So `again: false` is for a part that
+// much of the app imports, and that can be reloaded with nothing lost: EditorPage.
 let tries = 0
 function otherAddress(error) {
   const named = /dynamically imported module:\s*(https?:\/\/\S+)/i.exec(String(error?.message || ''))?.[1]
@@ -37,7 +42,7 @@ function otherAddress(error) {
   return url.href
 }
 
-export async function importWithRetry(factory, { delayMs = 1200, importUrl = (url) => import(/* @vite-ignore */ url) } = {}) {
+export async function importWithRetry(factory, { delayMs = 1200, again = true, importUrl = (url) => import(/* @vite-ignore */ url) } = {}) {
   try {
     return await factory()
   } catch (error) {
@@ -49,7 +54,7 @@ export async function importWithRetry(factory, { delayMs = 1200, importUrl = (ur
   try {
     return await factory()
   } catch (error) {
-    const other = isChunkLoadError(error) && otherAddress(error)
+    const other = again && isChunkLoadError(error) && otherAddress(error)
     if (!other) throw error
     return importUrl(other)
   }
@@ -65,11 +70,11 @@ export function renewFailedChunks() {
   failed.clear()
 }
 
-export function lazyChunk(factory) {
+export function lazyChunk(factory, options) {
   let part = null
   let coming = null
   const preload = () => {
-    coming ||= importWithRetry(factory).then(
+    coming ||= importWithRetry(factory, options).then(
       (module) => { part = module.default; return module },
       // Asked for again, it is fetched again.
       (error) => { coming = null; failed.add(renew); throw error },

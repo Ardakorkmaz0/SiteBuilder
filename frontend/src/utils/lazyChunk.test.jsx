@@ -47,6 +47,14 @@ describe('a part of the app that cannot be loaded', () => {
     expect(second).not.toBe(first)
   })
 
+  it('is asked for by its own address only, where others import it by that', async () => {
+    const remembered = async () => { throw new TypeError(`Failed to fetch dynamically imported module: ${window.location.origin}/assets/EditorPage-1a2b.js`) }
+    const importUrl = vi.fn(async () => ({ default: 'ok' }))
+    await expect(lazyChunk(remembered, { delayMs: 0, importUrl, again: false }).preload()).rejects.toThrow('EditorPage-1a2b.js')
+    expect(importUrl).not.toHaveBeenCalled()
+    await expect(lazyChunk(remembered, { delayMs: 0, importUrl }).preload()).resolves.toEqual({ default: 'ok' })
+  })
+
   it('is asked for by no address of another site, and not where the browser names none', async () => {
     const importUrl = vi.fn()
     for (const words of ['Failed to fetch dynamically imported module: https://elsewhere.test/part.js', 'Importing a module script failed.',
