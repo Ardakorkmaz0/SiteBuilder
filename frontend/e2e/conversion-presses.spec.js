@@ -166,15 +166,54 @@ test('an animation that ends is noticed whatever the stylesheets are, and wherev
 })
 
 test('an animation that a class on the box around it starts is noticed when it ends', async ({ page: tab }) => {
-  for (const place of ["document.getElementById('probe')", "document.getElementById('box')", 'document']) {
+  const listens = ["document.getElementById('probe')", "document.getElementById('box')", 'document']
+    .map((place) => `${place}.addEventListener('animationend', tell)`)
+  for (const listen of [...listens, "document.getElementById('probe').onanimationend = tell",
+    "document.getElementById('probe').setAttribute('onanimationend', 'tell()')"]) {
     const { schema } = await convertFidelityPage(tab, page(
-      `${place}.addEventListener('animationend', () => { document.querySelector('p').hidden = false })
+      `window.tell = () => { document.querySelector('p').hidden = false }
+       ${listen}
        document.querySelector('button').onclick = () => { document.getElementById('box').className = 'go' }`,
       '<button>First</button><p hidden>Explanation</p><div id="box"><div><div id="probe">Animation</div></div></div>',
       '<style>@keyframes fade { from { opacity:.9 } to { opacity:1 } } .go #probe { animation:fade 120ms linear }</style>',
     ))
-    expect(doings(schema), place).toEqual({ First: ['show Explanation'] })
+    expect(doings(schema), listen).toEqual({ First: ['show Explanation'] })
   }
+})
+
+test('an animation is noticed where the page is told of its end only after it is over', async ({ page: tab }) => {
+  // As on a busy computer: the animation is over, and the news of it comes with a later frame.
+  const { schema } = await convertFidelityPage(tab, page(
+    `const state = Object.getOwnPropertyDescriptor(Animation.prototype, 'playState').get
+     Object.defineProperty(Animation.prototype, 'playState', { get() { return state.call(this) === 'running' ? 'finished' : state.call(this) } })
+     const probe = document.getElementById('probe')
+     probe.addEventListener('animationend', () => { document.querySelector('p').hidden = false })
+     document.querySelector('button').onclick = () => { probe.className = 'go' }`,
+    '<button>First</button><p hidden>Explanation</p><div id="probe">Animation</div>',
+    '<style>@keyframes fade { from { opacity:.9 } to { opacity:1 } } .go { animation:fade 120ms linear }</style>',
+  ))
+  expect(doings(schema)).toEqual({ First: ['show Explanation'] })
+})
+
+test('an animation that was there before a press is not what the press does', async ({ page: tab }) => {
+  const { schema } = await convertFidelityPage(tab, page(
+    `const at = (id) => document.getElementById(id)
+     for (const [ending, does] of [['toast', () => { at('toast').hidden = true }], ['late', () => { at('told').hidden = false }], ['self', () => { at('gone').hidden = true }],
+       ['star', () => { at('starred').hidden = false }]]) {
+       at(ending).addEventListener('animationend', does)
+     }
+     at('light').onclick = () => { at('box').classList.add('lit') }
+     at('both').onclick = () => { at('box').classList.add('go') }
+     at('own').onclick = () => { at('self').classList.add('lit') }
+     at('open').onclick = () => { at('panel').hidden = false }`,
+    `<button id="light">Highlight</button><button id="both">Star</button><button id="own">Mark</button><button id="open">Open</button>
+     <div id="box"><p id="toast" class="fades">Banner</p><p id="star">Words</p></div><p id="starred" hidden>Starred</p>
+     <p id="self" class="fades">Line</p><p id="gone">Other</p>
+     <div id="panel" hidden><p id="late" class="fades">Inside</p></div><p id="told" hidden>Told</p>`,
+    '<style>@keyframes fade { from { opacity:.9 } to { opacity:1 } } .fades { animation:fade 80ms linear } .go #star { animation:fade 160ms linear } .lit { outline:2px solid red }</style>',
+  ))
+  // What a press takes out of display:none starts its animations then.
+  expect(doings(schema)).toEqual({ Highlight: [], Star: ['show Starred'], Mark: [], Open: ['show Inside, Told'] })
 })
 
 test('a nested action does not change what another button does on first visit', async ({ page: tab }) => {
@@ -456,14 +495,16 @@ test('a part opened by taking its class away looks as it does without the class'
       `const open = (part) => { ${open} }
        const answer = document.getElementById('answer')
        document.querySelectorAll('.pick').forEach((button) => { button.onclick = () => { open(answer); answer.textContent = button.textContent + ' answer' } })
-       document.getElementById('more').onclick = () => open(document.getElementById('rest'))`,
-      `<button class="pick">Short</button> <button class="pick">Long</button> <button id="more">More</button>
+       document.getElementById('more').onclick = () => open(document.getElementById('rest'))
+       document.getElementById('box').onclick = () => { document.getElementById('panel').hidden = false; open(document.getElementById('inner')) }`,
+      `<button class="pick">Short</button> <button class="pick">Long</button> <button id="more">More</button> <button id="box">Box</button>
+       <div id="panel" hidden><p id="inner" class="muted">Inside</p></div>
        <p id="answer" class="shut">Placeholder</p><p id="rest" class="shut">The rest</p>`,
-      '<style>.shut { display: none; color: rgb(150, 150, 150) }</style>',
+      '<style>.shut { display: none; color: rgb(150, 150, 150) } .muted { color: rgb(150, 150, 150) }</style>',
     ))
     const blocks = all(schema.pages[0].components)
-    const colors = ['Short answer', 'Long answer', 'The rest'].map((text) => blocks.find((c) => c.props.text === text).styles.color)
-    expect(colors, open).toEqual(['rgb(0, 0, 0)', 'rgb(0, 0, 0)', 'rgb(0, 0, 0)'])
+    const colors = ['Short answer', 'Long answer', 'The rest', 'Inside'].map((text) => blocks.find((c) => c.props.text === text).styles.color)
+    expect(colors, open).toEqual(['rgb(0, 0, 0)', 'rgb(0, 0, 0)', 'rgb(0, 0, 0)', 'rgb(0, 0, 0)'])
   }
 })
 

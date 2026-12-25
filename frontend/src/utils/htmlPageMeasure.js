@@ -122,12 +122,17 @@ function watchWork(win) {
   // Most CSS animations only decorate a page. Some run an action when
   // they end. Only those need to play during a press. The event bubbles: a page
   // may listen on what is around the element, the document or the window.
-  const onEnd = new WeakSet()
+  const onEnd = new Set()
   const hearsEnd = (at) => onEnd.has(at) || typeof at.onanimationend === 'function'
   const listen = win.EventTarget.prototype.addEventListener
   win.EventTarget.prototype.addEventListener = function register(type, ...args) {
     if (type === 'animationend') onEnd.add(this || win)
     return listen.call(this, type, ...args)
+  }
+  for (const kind of [win.HTMLElement, win.SVGElement, win.MathMLElement]) {
+    const own = kind && Object.getOwnPropertyDescriptor(kind.prototype, 'onanimationend')
+    if (!own?.set) continue
+    Object.defineProperty(kind.prototype, 'onanimationend', { ...own, set(run) { onEnd.add(this); own.set.call(this, run) } })
   }
   // Which of them the page has been told of in this press. An animation is over
   // before that: the news comes with the next frame, late on a busy computer.
@@ -147,7 +152,8 @@ function watchWork(win) {
       return hearsEnd(win)
     },
     toldOfEnd: ({ effect, animationName }) => !!ends.get(effect.target)?.includes(animationName),
-    listensInside: (el) => [...el.getElementsByTagName('*')].some(hearsEnd),
+    // Asked for each change on the page: what is inside is not gone through.
+    listensInside: (el) => !!el.querySelector('[onanimationend]') || [...onEnd].some((at) => at !== el && at.nodeType && el.contains(at)),
     news: (of, changed) => told === of || (watches && changed),
     turn,
     frame,
@@ -1375,6 +1381,10 @@ function readPage(token, frameWindow) {
   // the page is put back as it opened, and the keys of what was hidden then
   // are returned: they are off when the canvas page opens.
   const WATCHED = ['hidden', 'class', 'style', 'open']
+  const setTo = (el, name, value) => {
+    if (value === null) el.removeAttribute(name)
+    else el.setAttribute(name, value)
+  }
   // Puts back what the records say was changed, newest first: attributes
   // and words (a button's label a script rewrote, a step counter). What a
   // script drew into the page stays: a formula it typeset as a step came
@@ -1402,8 +1412,7 @@ function readPage(token, frameWindow) {
       // other attributes ([hidden]) go back as any other's.
       if (record.type === 'attributes' && record.target.tagName === 'CANVAS' && ['style', 'width', 'height'].includes(record.attributeName)) continue
       if (record.type === 'attributes') {
-        if (record.oldValue === null) record.target.removeAttribute(record.attributeName)
-        else record.target.setAttribute(record.attributeName, record.oldValue)
+        setTo(record.target, record.attributeName, record.oldValue)
       } else if (record.type === 'characterData') {
         record.target.data = record.oldValue ?? ''
       } else if (record.type === 'childList') {
@@ -1448,10 +1457,11 @@ function readPage(token, frameWindow) {
     look.opened = opened
   }
   const recordRevealed = (shown, records) => {
+    const classed = new Set(records.filter((record) => record.attributeName === 'class').map((record) => record.target))
     for (const part of shown) {
       for (const el of [part, ...part.querySelectorAll('*')]) {
-        // A part may be opened by taking its class away.
-        if (el === part || el.hasAttribute('class')) lookOf(el).className = el.getAttribute('class') || ''
+        // The press may have taken a class away, to open the part or inside it.
+        if (classed.has(el) || el.hasAttribute('class')) lookOf(el).className = el.getAttribute('class') || ''
         readRevealed(el, true)
       }
     }
@@ -1512,6 +1522,44 @@ function readPage(token, frameWindow) {
       flush()
       log.length = mark
     }
+    // What a press has changed, with how each stood before, where the page waits for
+    // the end of an animation on it, around it or inside it.
+    const animatedBy = (mark) => {
+      const changed = new Map()
+      if (!work) return changed
+      const heard = new Map()
+      const isHeard = (el) => {
+        if (!heard.has(el)) heard.set(el, typeof el.getAnimations === 'function' && (work.listensForEnd(el) || work.listensInside(el)))
+        return heard.get(el)
+      }
+      for (const { type, target, attributeName, oldValue } of log.slice(mark)) {
+        if (type !== 'attributes' || !WATCHED.includes(attributeName)) continue
+        if (target.getAttribute(attributeName) === oldValue || !isHeard(target)) continue
+        if (!changed.has(target)) changed.set(target, new Map())
+        const old = changed.get(target)
+        if (!old.has(attributeName)) old.set(attributeName, oldValue)
+      }
+      return changed
+    }
+    // Lets the animations run that the changes have started, and gives them. One that
+    // was there without the changes (a message that goes away once the page has opened)
+    // is not theirs: the browser goes on with the same one as they are made again.
+    const playStarted = (changed) => {
+      if (!changed.size) return []
+      const there = () => [...new Set([...changed.keys()].flatMap((el) => el.getAnimations({ subtree: true })))].filter((a) => a.animationName)
+      for (const el of changed.keys()) el.setAttribute(playing, '')
+      flush()
+      const end = log.length
+      const now = [...changed].flatMap(([el, old]) => [...old.keys()].map((name) => [el, name, el.getAttribute(name)]))
+      for (const [el, old] of changed) old.forEach((value, name) => setTo(el, name, value))
+      const before = new Set(there())
+      now.forEach((change) => setTo(...change))
+      const after = there()
+      for (const a of after) if (before.has(a)) a.cancel()
+      flush()
+      log.length = end
+      return after.filter((a) => !before.has(a))
+    }
     // `again`: a button that was learnt already, pressed to see what it closes. How
     // what it shows looks and comes in is known.
     const press = async (button, again = false) => {
@@ -1543,19 +1591,9 @@ function readPage(token, frameWindow) {
       // Let a class-triggered animation deliver its own end event, on the element
       // or on what is inside it (.open .card). The rest of the page stays frozen for
       // a stable reading.
-      const animated = new Set()
-      if (work && log.length > mark) {
-        for (const record of log.slice(mark)) {
-          const el = record.target
-          if (record.type === 'attributes' && WATCHED.includes(record.attributeName) &&
-              typeof el.getAnimations === 'function' && !animated.has(el) &&
-              el.getAttribute(record.attributeName) !== record.oldValue &&
-              (work.listensForEnd(el) || work.listensInside(el))) animated.add(el)
-        }
-      }
-      for (const el of animated) el.setAttribute(playing, '')
-      const moving = [...animated].flatMap((el) => el.getAnimations({ subtree: true }))
-        .filter((a) => a.animationName && a.effect?.getComputedTiming().endTime <= 350 && work.listensForEnd(a.effect.target))
+      const animated = animatedBy(mark)
+      const moving = playStarted(animated)
+        .filter((a) => a.effect?.getComputedTiming().endTime <= 350 && work.listensForEnd(a.effect.target))
       // A press can show one part immediately and a second one later.
       // Finish its short pending work before observing the next button.
       // An animation that the page waits for is given the time a busy computer takes.
@@ -1566,7 +1604,7 @@ function readPage(token, frameWindow) {
         waited += step
       }
       if (moving.length) await work.turn()
-      for (const el of animated) el.removeAttribute(playing)
+      for (const el of animated.keys()) el.removeAttribute(playing)
       const some = look()
       if (!some && work?.news(of, log.length > mark)) {
         await work.frame()
@@ -1611,10 +1649,7 @@ function readPage(token, frameWindow) {
       const now = new Map([...was.keys()].map((el) => [el, new Map([...was.get(el).keys()].map((name) => [name, el.getAttribute(name)]))]))
       const put = (values) => {
         for (const [el, attrs] of values) {
-          for (const [name, value] of attrs) {
-            if (value === null) el.removeAttribute(name)
-            else el.setAttribute(name, value)
-          }
+          for (const [name, value] of attrs) setTo(el, name, value)
         }
       }
       put(was)
