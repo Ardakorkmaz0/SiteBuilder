@@ -112,7 +112,12 @@
   flex: none;
   align-items: center;
   height: 100%;
-  border-left: 1px solid var(--studio-border);
+}
+:root[data-surface="app"] .studio-project-scope::before {
+  content: "";
+  width: 1px;
+  height: 18px;
+  background: var(--studio-border);
 }
 :root[data-surface="app"] .studio-project-scope select {
   height: 100%;
@@ -139,11 +144,25 @@
   display: flex;
   flex-direction: column;
   gap: 3px;
-  max-height: 430px;
   margin: 0;
-  padding: 0 2px 0 0;
+  padding: 0;
   list-style: none;
-  overflow-y: auto;
+}
+:root[data-surface="app"] .studio-entries-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 6px 10px;
+  border-radius: var(--studio-radius-sm);
+  color: var(--studio-text-muted);
+  font-size: 0.8125rem;
+  font-weight: 520;
+  text-decoration: none;
+}
+:root[data-surface="app"] .studio-entries-more:hover {
+  background: var(--studio-panel);
+  color: var(--studio-text);
 }
 :root[data-surface="app"] .studio-entry {
   display: flex;
@@ -161,7 +180,7 @@
   transition: background-color 120ms ease;
 }
 :root[data-surface="app"] .studio-entry:hover {
-  background: var(--studio-panel-muted);
+  background: var(--studio-panel);
 }
 :root[data-surface="app"] .studio-entry-active,
 :root[data-surface="app"] .studio-entry-active:hover {
@@ -304,7 +323,9 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
-  margin-top: 20px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--studio-border);
 }
 :root[data-surface="app"] .studio-inspector-meta dt {
   font-size: 0.75rem;

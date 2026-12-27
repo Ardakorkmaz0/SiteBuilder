@@ -12,7 +12,6 @@ import DashboardSearch from '../components/dashboard/DashboardSearch.jsx'
 import OwnerSiteCard from '../components/dashboard/OwnerSiteCard.jsx'
 import CreateSiteWizard from '../components/dashboard/CreateSiteWizard.jsx'
 import {
-  FolderOpenIcon,
   LayoutGridIcon,
   ListIcon,
   PlusIcon,
@@ -226,7 +225,7 @@ export default function SitesPage() {
             <div className="studio-head-actions">
               {!compact && (
                 <Link to="/code" className="studio-ghost-btn">
-                  <FolderOpenIcon size={15} /> {t('Open local project')}
+                  {t('Open local project')}
                 </Link>
               )}
               <button

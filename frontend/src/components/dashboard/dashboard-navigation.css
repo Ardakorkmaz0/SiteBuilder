@@ -53,7 +53,6 @@
   height: 66px;
   min-height: 66px;
   padding: 0 20px;
-  border-bottom: 1px solid var(--studio-border);
 }
 :root[data-surface="app"] .studio-side-logo {
   display: inline-flex;
@@ -126,7 +125,9 @@
   white-space: nowrap;
 }
 :root[data-surface="app"] .studio-side-pins {
-  margin-top: 22px;
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--studio-border);
 }
 :root[data-surface="app"] .studio-side-pin-badge {
   display: grid;
@@ -145,7 +146,6 @@
 :root[data-surface="app"] .studio-side-footer {
   flex: none;
   padding: 12px;
-  border-top: 1px solid var(--studio-border);
 }
 :root[data-surface="app"] .studio-side-guide {
   width: 100%;
@@ -325,6 +325,9 @@
 :root[data-surface="app"] .studio-bar-utility:hover {
   border-color: var(--studio-border);
   background: var(--studio-panel-raised);
+}
+:root[data-surface="app"] .studio-bar-utility .studio-language-control svg {
+  display: none;
 }
 
 :root[data-surface="app"] .studio-account-root {

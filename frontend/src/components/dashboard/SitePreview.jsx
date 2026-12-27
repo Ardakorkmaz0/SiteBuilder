@@ -12,6 +12,7 @@ import { useLanguage } from '../../i18n/useLanguage.js'
 
 const LOGICAL_W = 1200
 const cache = new Map() // site.id -> html doc string
+const inflight = new Map() // `${source}:${site.id}` -> Promise<string>
 
 function buildDoc(site) {
   // Where the home page is an HTML document it comes with the page; an old or a
@@ -39,18 +40,23 @@ function imageFit(width, height) {
 // `framed={false}` drops the thumbnail's own border and rounding, for a card
 // that already frames it — a frame inside a frame reads as nesting for its
 // own sake.
-export default function SitePreview({ site, height = 150, source = 'owner', framed = true }) {
+export default function SitePreview({
+  site, height = 150, source = 'owner', framed = true, logicalWidth = LOGICAL_W,
+}) {
   const { t } = useLanguage()
   const boxRef = useRef(null)
-  const [doc, setDoc] = useState(() => cache.get(site.id) || null)
+  const [fetched, setFetched] = useState({ siteId: null, html: null, failed: false })
   const [visible, setVisible] = useState(false)
   const [width, setWidth] = useState(360)
-  const [failed, setFailed] = useState(false)
   // A broken image falls back to the live thumbnail rather than an empty box.
-  const [imageFailed, setImageFailed] = useState(false)
+  const [failedImageSiteId, setFailedImageSiteId] = useState(null)
+  const doc = cache.get(site.id) || (fetched.siteId === site.id ? fetched.html : null)
+  const failed = fetched.siteId === site.id && fetched.failed
+  const imageFailed = failedImageSiteId === site.id
   const image = imageFailed ? '' : shareImage(site)
   // Whole until measured: a wrong guess then shows a margin, never a crop.
   const [fit, setFit] = useState('contain')
+  const compactThumb = height <= 64
 
   // Reveal when scrolled near the viewport.
   useEffect(() => {
@@ -81,22 +87,34 @@ export default function SitePreview({ site, height = 150, source = 'owner', fram
   }, [])
 
   // Fetch + build the document once revealed (the mount initializer already
-  // served any cached doc, so a hit never reaches here).
+  // served any cached doc, so a hit never reaches here). Concurrent previews
+  // for the same site share one request instead of firing duplicates.
   useEffect(() => {
     if (!visible || doc || image) return undefined
     let alive = true
-    const fetcher = source === 'public' ? getPublicSite(site.slug) : getSite(site.id)
-    fetcher
-      .then((full) => {
-        const d = buildDoc(full)
-        cache.set(site.id, d)
-        if (alive) setDoc(d)
-      })
-      .catch(() => alive && setFailed(true))
+    const key = `${source}:${site.id}`
+    let request = inflight.get(key)
+    if (!request) {
+      const fetcher = source === 'public' ? getPublicSite(site.slug) : getSite(site.id)
+      request = fetcher
+        .then((full) => {
+          const d = buildDoc(full)
+          cache.set(site.id, d)
+          return d
+        })
+        .finally(() => {
+          if (inflight.get(key) === request) inflight.delete(key)
+        })
+      inflight.set(key, request)
+    }
+    request
+      .then((d) => { if (alive) setFetched({ siteId: site.id, html: d, failed: false }) })
+      .catch(() => { if (alive) setFetched({ siteId: site.id, html: null, failed: true }) })
     return () => { alive = false }
   }, [visible, doc, image, site.id, site.slug, source])
 
-  const scale = width / LOGICAL_W
+  const targetWidth = logicalWidth || LOGICAL_W
+  const scale = width / targetWidth
 
   return (
     // contain: inline-size keeps the thumbnail at the width it is given. A
@@ -113,7 +131,7 @@ export default function SitePreview({ site, height = 150, source = 'owner', fram
           alt=""
           loading="lazy"
           decoding="async"
-          onError={() => setImageFailed(true)}
+          onError={() => setFailedImageSiteId(site.id)}
           onLoad={(event) => setFit(imageFit(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight))}
           data-fit={fit}
           className={fit === 'cover' ? 'h-full w-full object-cover' : 'h-full w-full object-contain p-3'}
@@ -126,7 +144,7 @@ export default function SitePreview({ site, height = 150, source = 'owner', fram
           tabIndex={-1}
           aria-hidden
           style={{
-            width: LOGICAL_W,
+            width: targetWidth,
             height: Math.round(height / (scale || 1)),
             border: 'none',
             transform: `scale(${scale})`,
@@ -135,6 +153,8 @@ export default function SitePreview({ site, height = 150, source = 'owner', fram
             background: '#ffffff',
           }}
         />
+      ) : compactThumb ? (
+        <div className="h-full w-full bg-[var(--studio-control)]" aria-hidden="true" />
       ) : (
         <div className="flex h-full flex-col items-center justify-center gap-2 text-xs text-[var(--studio-text-faint)]">
           <span>{failed ? t('No preview') : t('Loading preview…')}</span>

@@ -23,7 +23,6 @@ import SitePreview from '../components/dashboard/SitePreview.jsx'
 import {
   ArrowRightIcon,
   CopyIcon,
-  FolderOpenIcon,
   GlobeIcon,
   MonitorIcon,
   MoreHorizontalIcon,
@@ -287,7 +286,7 @@ export default function HomePage() {
           <div className="studio-head-actions">
             {!compact && (
               <Link to="/code" className="studio-ghost-btn">
-                <FolderOpenIcon size={15} /> {t('Open local project')}
+                {t('Open local project')}
               </Link>
             )}
             <button
@@ -297,7 +296,7 @@ export default function HomePage() {
               aria-expanded={createOpen}
               className="studio-btn studio-btn-primary studio-create-trigger min-h-9 px-3.5"
             >
-              <PlusIcon size={15} /> {compact ? t('New site') : t('Create new site')}
+              <PlusIcon size={15} /> {t('New site')}
             </button>
           </div>
         </div>
@@ -435,40 +434,47 @@ export default function HomePage() {
                     </button>
                   </div>
                 ) : (
-                  <ul className="studio-entries">
-                    {filteredOwnSites.slice(0, 10).map((site) => {
-                      const isSelected = activeSite?.id === site.id
-                      const isPinned = pinnedIds.has(site.id)
-                      return (
-                        <li key={site.id}>
-                          <button
-                            type="button"
-                            aria-current={isSelected ? 'true' : undefined}
-                            onClick={() => setSelectedSiteId(site.id)}
-                            className={`studio-entry ${isSelected ? 'studio-entry-active' : ''}`}
-                          >
-                            <span className="studio-entry-thumb" aria-hidden="true">
-                              <SitePreview site={site} source="owner" height={44} framed={false} />
-                            </span>
-                            <span className="studio-entry-meta">
-                              <span className="studio-entry-title">{site.title}</span>
-                              <span className="studio-entry-sub">
-                                <span className={`studio-state-dot ${site.published ? 'studio-state-dot-live' : ''}`} aria-hidden="true" />
-                                <span>{site.published ? t('Published') : t('Draft')}</span>
-                                {site.updated_at && (
-                                  <>
-                                    <span aria-hidden="true">·</span>
-                                    <span>{formatRelativeActivity(site.updated_at, language)}</span>
-                                  </>
-                                )}
+                  <>
+                    <ul className="studio-entries">
+                      {filteredOwnSites.slice(0, 6).map((site) => {
+                        const isSelected = activeSite?.id === site.id
+                        const isPinned = pinnedIds.has(site.id)
+                        return (
+                          <li key={site.id}>
+                            <button
+                              type="button"
+                              aria-current={isSelected ? 'true' : undefined}
+                              onClick={() => setSelectedSiteId(site.id)}
+                              className={`studio-entry ${isSelected ? 'studio-entry-active' : ''}`}
+                            >
+                              <span className="studio-entry-thumb" aria-hidden="true">
+                                <SitePreview site={site} source="owner" height={44} framed={false} />
                               </span>
-                            </span>
-                            {isPinned && <PinIcon size={13} className="studio-entry-pin" />}
-                          </button>
-                        </li>
-                      )
-                    })}
-                  </ul>
+                              <span className="studio-entry-meta">
+                                <span className="studio-entry-title">{site.title}</span>
+                                <span className="studio-entry-sub">
+                                  <span className={`studio-state-dot ${site.published ? 'studio-state-dot-live' : ''}`} aria-hidden="true" />
+                                  <span>{site.published ? t('Published') : t('Draft')}</span>
+                                  {site.updated_at && (
+                                    <>
+                                      <span aria-hidden="true">·</span>
+                                      <span>{formatRelativeActivity(site.updated_at, language)}</span>
+                                    </>
+                                  )}
+                                </span>
+                              </span>
+                              {isPinned && <PinIcon size={13} className="studio-entry-pin" />}
+                            </button>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                    {filteredOwnSites.length > 6 && (
+                      <Link to="/sites" className="studio-entries-more">
+                        {t('All sites')} ({filteredOwnSites.length}) <ArrowRightIcon size={13} />
+                      </Link>
+                    )}
+                  </>
                 )}
               </div>
 
@@ -525,10 +531,24 @@ export default function HomePage() {
                   <div className={`studio-showcase ${previewDevice === 'mobile' ? 'studio-showcase-phone' : ''}`}>
                     {previewDevice === 'mobile' ? (
                       <div className="studio-showcase-phone-frame">
-                        <SitePreview site={activeSite} source="owner" height={340} framed={false} />
+                        <SitePreview
+                          key={`${activeSite.id}-mobile`}
+                          site={activeSite}
+                          source="owner"
+                          height={380}
+                          logicalWidth={390}
+                          framed={false}
+                        />
                       </div>
                     ) : (
-                      <SitePreview site={activeSite} source="owner" height={310} framed={false} />
+                      <SitePreview
+                        key={`${activeSite.id}-desktop`}
+                        site={activeSite}
+                        source="owner"
+                        height={396}
+                        logicalWidth={1200}
+                        framed={false}
+                      />
                     )}
                   </div>
 

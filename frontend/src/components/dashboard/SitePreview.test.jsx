@@ -98,4 +98,34 @@ describe('SitePreview', () => {
 
     expect(container.querySelector('img')).toBeNull()
   })
+
+  it('omits clipped loading text in compact thumbnails and reloads when the site changes', async () => {
+    getSite.mockImplementation((id) => {
+      if (id === 90) return new Promise(() => {})
+      if (id === 91) return Promise.resolve({ id: 91, title: 'First', html: '<h1>First site</h1>', schema: { pages: [] } })
+      if (id === 92) return Promise.resolve({ id: 92, title: 'Second', html: '<h1>Second site</h1>', schema: { pages: [] } })
+      return new Promise(() => {})
+    })
+
+    const { rerender } = render(
+      <LanguageProvider>
+        <SitePreview site={{ id: 90, slug: 'compact' }} height={44} />
+      </LanguageProvider>,
+    )
+    expect(screen.queryByText('Loading preview…')).not.toBeInTheDocument()
+
+    rerender(
+      <LanguageProvider>
+        <SitePreview site={{ id: 91, slug: 'first' }} height={300} />
+      </LanguageProvider>,
+    )
+    expect((await screen.findByTitle('preview-91')).getAttribute('srcdoc')).toContain('<h1>First site</h1>')
+
+    rerender(
+      <LanguageProvider>
+        <SitePreview site={{ id: 92, slug: 'second' }} height={300} />
+      </LanguageProvider>,
+    )
+    expect((await screen.findByTitle('preview-92')).getAttribute('srcdoc')).toContain('<h1>Second site</h1>')
+  })
 })
