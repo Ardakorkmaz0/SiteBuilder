@@ -24,6 +24,7 @@ import { markSurface } from './ui/surface.js'
 // up front. React.lazy splits each off into its own chunk that streams in only
 // when the matching route mounts; the Suspense fallback keeps the UI from
 // flashing blank between chunks. The editor's is in utils/openEditor.js.
+const HomePage = lazyChunk(() => import('./pages/HomePage.jsx'))
 const ExplorePage = lazyChunk(() => import('./pages/ExplorePage.jsx'))
 const PreviewPage = lazyChunk(() => import('./pages/PreviewPage.jsx'))
 const CodeProjectPage = lazyChunk(() => import('./pages/CodeProjectPage.jsx'))
@@ -98,6 +99,14 @@ export default function App({ opening = null }) {
           <Route path="/reset-password" element={<ThemedPage><ResetPasswordPage /></ThemedPage>} />
           <Route
             path="/"
+            element={
+              <ProtectedRoute>
+                <ThemedPage><HomePage /></ThemedPage>
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/explore"
             element={
               <ProtectedRoute>
                 <ThemedPage><ExplorePage /></ThemedPage>

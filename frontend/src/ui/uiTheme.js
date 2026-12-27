@@ -6,9 +6,9 @@ const VALID_PREFERENCES = new Set(['light', 'dark', 'system'])
 export function readUiThemePreference(storage = globalThis.localStorage) {
   try {
     const saved = storage?.getItem(UI_THEME_STORAGE_KEY)
-    return VALID_PREFERENCES.has(saved) ? saved : 'dark'
+    return VALID_PREFERENCES.has(saved) ? saved : 'light'
   } catch {
-    return 'dark'
+    return 'light'
   }
 }
 

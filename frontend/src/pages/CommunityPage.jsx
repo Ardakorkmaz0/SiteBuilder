@@ -17,8 +17,6 @@ import UseComponentDialog from '../components/community/UseComponentDialog.jsx'
 import ReportComponentDialog from '../components/community/ReportComponentDialog.jsx'
 import ComponentPreviewDialog from '../components/community/ComponentPreviewDialog.jsx'
 import DashboardSearch from '../components/dashboard/DashboardSearch.jsx'
-import WorkspaceLayout from '../components/dashboard/WorkspaceLayout.jsx'
-import DashboardEmptyState from '../components/dashboard/DashboardEmptyState.jsx'
 import { useEscapeToClose } from '../ui/useEscapeToClose.js'
 import { closeWhenFocusLeaves } from '../ui/closeWhenFocusLeaves.js'
 import { useCompactDashboard } from '../utils/useCompactDashboard.js'
@@ -292,79 +290,86 @@ export default function CommunityPage() {
       : rows.filter((row) => row.id !== component.id || visibility === 'public')))
   }
 
-  // From 1024px up: the desktop page. Phones and tablets get the compact page
-  // below (utils/useCompactDashboard.js).
-  if (!compact) {
-    return (
-      <div className="dashboard-page">
-        <a href="#community-main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-[var(--studio-panel-raised)] focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-[var(--studio-accent-hover)] focus:shadow-lg">
-          {t('Skip to content')}
-        </a>
-        <DashboardHeader current="community" />
-        <main id="community-main" className="studio-main">
-          <section aria-labelledby="blocks-heading">
-            <div className="studio-page-head">
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <h1 id="blocks-heading">{scope === 'mine' ? t('My blocks') : t('Community blocks')}</h1>
-                  <span className="rounded border border-[var(--studio-border)] px-2 py-0.5 text-[11px] font-medium text-[var(--studio-text-muted)]">
-                    {t('In development')}
-                  </span>
-                </div>
+  return (
+    <div className="dashboard-page">
+      <a href="#community-main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-[var(--studio-panel-raised)] focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-[var(--studio-accent-hover)] focus:shadow-lg">
+        {t('Skip to content')}
+      </a>
+      <DashboardHeader current="community" />
+
+      <main id="community-main" className={compact ? 'studio-mobile-main' : 'studio-main'}>
+        <section aria-labelledby="blocks-heading">
+          <div className={compact ? 'studio-mobile-head' : 'studio-page-head'}>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 id="blocks-heading">{scope === 'mine' ? t('My blocks') : t('Community blocks')}</h1>
+                <span className="rounded border border-[var(--studio-border-strong)] px-2 py-0.5 text-[11px] font-medium text-[var(--studio-text-muted)]">
+                  {t('In development')}
+                </span>
+              </div>
+              {!compact && (
                 <p>
                   {scope === 'mine'
                     ? t('Everything you shared, public and private.')
                     : t('Blocks other people made, ready to drop into a site of your own.')}
                 </p>
-              </div>
-              <div className="studio-segment shrink-0" role="group" aria-label={t('Block library')}>
+              )}
+            </div>
+            <div className="studio-head-actions">
+              {compact && (
+                <div className="studio-scope-switch" role="navigation" aria-label={t('Community')}>
+                  <Link to="/explore">{t('Explore')}</Link>
+                  <span aria-current="page" className="studio-scope-active">{t('Blocks')}</span>
+                </div>
+              )}
+              <div role="group" aria-label={t('Block library')} className="studio-scope-switch">
                 {[['', 'Community'], ['mine', 'My blocks']].map(([value, label]) => (
                   <button
                     key={value || 'all'}
                     type="button"
                     onClick={() => setScope(value)}
                     aria-pressed={scope === value}
-                    className={scope === value ? 'studio-segment-btn studio-segment-btn-active' : 'studio-segment-btn'}
                   >
                     {t(label)}
                   </button>
                 ))}
               </div>
             </div>
+          </div>
 
-            <div className="studio-tools-bar">
-              <div className="studio-tab-rail" role="group" aria-label={t('Block categories')}>
-                {CATEGORIES.map(([value, label]) => (
-                  <button
-                    key={value || 'all'}
-                    type="button"
-                    onClick={() => setCategory(value)}
-                    aria-pressed={category === value}
-                    className="studio-tab-btn"
-                  >
-                    {t(label)}
-                  </button>
-                ))}
-              </div>
-              <div className="studio-tools-right">
-                <DashboardSearch
-                  value={query}
-                  onChange={setQuery}
-                  label={t('Search blocks…')}
-                  placeholder={t('Search blocks…')}
-                  className="w-60"
-                />
-              </div>
+          <div className="studio-tools-bar">
+            <div className="studio-tab-rail" role="group" aria-label={t('Block categories')}>
+              {CATEGORIES.map(([value, label]) => (
+                <button
+                  key={value || 'all'}
+                  type="button"
+                  onClick={() => setCategory(value)}
+                  aria-pressed={category === value}
+                  className="studio-tab-btn"
+                >
+                  {t(label)}
+                </button>
+              ))}
             </div>
+            <div className="studio-tools-right">
+              <DashboardSearch
+                value={query}
+                onChange={setQuery}
+                label={t('Search blocks…')}
+                placeholder={t('Search blocks…')}
+                className={compact ? 'w-full' : 'w-56'}
+              />
+            </div>
+          </div>
 
-          {error && <p role="alert" className="studio-status-danger mb-4 rounded-xl border px-4 py-3 text-sm">{error}</p>}
-          {actionError && <p role="alert" className="studio-status-danger mb-4 rounded-xl border px-4 py-3 text-sm">{actionError}</p>}
+          {error && <p role="alert" className="studio-status-danger mb-4 rounded-[var(--studio-radius)] border px-4 py-3 text-sm">{error}</p>}
+          {actionError && <p role="alert" className="studio-status-danger mb-4 rounded-[var(--studio-radius)] border px-4 py-3 text-sm">{actionError}</p>}
 
           {loading ? (
-            <div role="status" aria-label={t('Loading…')} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {[0, 1, 2, 3].map((item) => (
+            <div role="status" aria-label={t('Loading…')} className="studio-card-grid">
+              {[0, 1, 2].map((item) => (
                 <div key={item} className="dashboard-site-card">
-                  <div className="dashboard-site-card-media"><div className="h-44 rounded-xl bg-[var(--studio-control)]" /></div>
+                  <div className="dashboard-site-card-media"><div className="h-44 rounded-[9px] bg-[var(--studio-control)]" /></div>
                   <div className="dashboard-site-card-body">
                     <div className="h-4 w-2/3 rounded bg-[var(--studio-control)]" />
                     <div className="mt-3 h-3 w-1/2 rounded bg-[var(--studio-control)]" />
@@ -373,8 +378,6 @@ export default function CommunityPage() {
               ))}
             </div>
           ) : error ? null : items.length === 0 ? (
-            // Only when the library really is empty. After a failure the alert
-            // above says what happened; "nothing here yet" would be a lie.
             <div className="dashboard-section-card border-dashed py-16 text-center">
               <div className="mx-auto mb-3 grid place-items-center text-[var(--studio-text-faint)]">
                 <LayersIcon size={24} />
@@ -385,9 +388,18 @@ export default function CommunityPage() {
                   ? t('Blocks you share, public or private, land here.')
                   : t('Share a block from one of your own sites to start the library.')}
               </p>
+              {(query || category) && (
+                <button
+                  type="button"
+                  onClick={() => { setQuery(''); setCategory('') }}
+                  className="studio-btn studio-btn-secondary mt-4 min-h-9 px-4"
+                >
+                  {t('Clear filters')}
+                </button>
+              )}
             </div>
           ) : (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            <div className="studio-card-grid">
               {items.map((component) => (
                 <ComponentCard
                   key={component.id}
@@ -398,127 +410,20 @@ export default function CommunityPage() {
                   onPreview={setPreviewing}
                   onVisibility={changeVisibility}
                   mine={!!user && component.author_id === user.id}
-                  compact={false}
+                  compact={compact}
                   t={t}
                 />
               ))}
             </div>
           )}
-          </section>
-        </main>
-
-        {previewing && (
-          <ComponentPreviewDialog
-            component={previewing}
-            mine={!!user && previewing.author_id === user.id}
-            onClose={() => setPreviewing(null)}
-            // Deciding from the big preview is the point — the choice carries
-            // straight through instead of sending you back to the card.
-            onUse={(component) => { setPreviewing(null); setUsing(component) }}
-            onReport={(component) => { setPreviewing(null); setReporting(component) }}
-          />
-        )}
-        {using && <UseComponentDialog component={using} onClose={() => setUsing(null)} />}
-        {reporting && <ReportComponentDialog component={reporting} onClose={() => setReporting(null)} />}
-      </div>
-    )
-  }
-
-  const heading = (
-    <div className="workspace-heading community-heading">
-      <div className="min-w-0">
-        <div className="community-title-line">
-          <h1 id="blocks-heading">{scope === 'mine' ? t('My blocks') : t('Community blocks')}</h1>
-          <span className="community-development border-[var(--studio-border)] text-[var(--studio-text-muted)]">{t('In development')}</span>
-        </div>
-        <p>{scope === 'mine'
-          ? t('Everything you shared, public and private.')
-          : t('Blocks other people made, ready to drop into a site of your own.')}</p>
-      </div>
-    </div>
-  )
-
-  const sidebar = (
-    <>
-      <div className="workspace-sidebar-section">
-        <h2>{t('Blocks')}</h2>
-        <div role="group" aria-label={t('Block library')} className="community-scope">
-          {[['', 'Community'], ['mine', 'My blocks']].map(([value, label]) => (
-            <button key={value || 'all'} type="button" onClick={() => setScope(value)} aria-pressed={scope === value} className="workspace-filter">
-              <LayersIcon size={16} /> {t(label)}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className="workspace-sidebar-section">
-        <h2>{t('Categories')}</h2>
-        <div role="group" className="community-categories" aria-label={t('Block categories')}>
-          {CATEGORIES.map(([value, label]) => (
-            <button key={value || 'all'} type="button" onClick={() => setCategory(value)} aria-pressed={category === value} className="workspace-filter">
-              {t(label)}
-            </button>
-          ))}
-        </div>
-      </div>
-    </>
-  )
-
-  return (
-    <div className="dashboard-page workspace-page community-page">
-      <a href="#community-main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-[var(--studio-panel-raised)] focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-[var(--studio-accent-hover)] focus:shadow-lg">
-        {t('Skip to content')}
-      </a>
-      <DashboardHeader current="community" />
-      <WorkspaceLayout id="community-main" heading={heading} sidebar={sidebar} sidebarLabel={t('Block filters')}>
-        <section aria-labelledby="blocks-heading">
-          <div className="workspace-toolbar community-toolbar">
-            <DashboardSearch value={query} onChange={setQuery} label={t('Search blocks…')} placeholder={t('Search blocks…')} className="community-search" />
-            <span className="community-result-context">{t(CATEGORIES.find(([value]) => value === category)?.[1] || 'All')}</span>
-          </div>
-
-          {error && <p role="alert" className="studio-status-danger mb-4 rounded-lg border px-4 py-3 text-sm">{error}</p>}
-          {actionError && <p role="alert" className="studio-status-danger mb-4 rounded-lg border px-4 py-3 text-sm">{actionError}</p>}
-
-          {loading ? (
-            <div role="status" aria-label={t('Loading…')} className="workspace-grid community-grid">
-              {[0, 1, 2].map((item) => (
-                <div key={item} className="dashboard-site-card community-card" aria-hidden="true">
-                  <div className="dashboard-site-card-media"><div className="h-48 bg-[var(--studio-control)]" /></div>
-                  <div className="dashboard-site-card-body">
-                    <div className="h-4 w-2/3 rounded bg-[var(--studio-control)]" />
-                    <div className="mt-3 h-3 w-1/2 rounded bg-[var(--studio-control)]" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : error ? null : items.length === 0 ? (
-            <DashboardEmptyState kind="blocks" title={t('Nothing here yet.')}
-              description={scope === 'mine' ? t('Blocks you share, public or private, land here.') : t('Share a block from one of your own sites to start the library.')}>
-              {query || category ? (
-                <button type="button" onClick={() => { setQuery(''); setCategory('') }} className="studio-btn studio-btn-secondary">{t('Clear filters')}</button>
-              ) : (
-                <Link to="/sites" className="studio-btn studio-btn-primary">{t('My sites')} <ArrowRightIcon size={15} /></Link>
-              )}
-            </DashboardEmptyState>
-          ) : (
-            <div className="workspace-grid community-grid">
-              {items.map((component) => (
-                <ComponentCard key={component.id} component={component} onUse={setUsing} onWithdraw={withdraw}
-                  onReport={setReporting} onPreview={setPreviewing} onVisibility={changeVisibility}
-                  mine={!!user && component.author_id === user.id} compact t={t} />
-              ))}
-            </div>
-          )}
         </section>
-      </WorkspaceLayout>
+      </main>
 
       {previewing && (
         <ComponentPreviewDialog
           component={previewing}
           mine={!!user && previewing.author_id === user.id}
           onClose={() => setPreviewing(null)}
-          // Deciding from the big preview is the point — the choice carries
-          // straight through instead of sending you back to the card.
           onUse={(component) => { setPreviewing(null); setUsing(component) }}
           onReport={(component) => { setPreviewing(null); setReporting(component) }}
         />

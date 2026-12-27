@@ -107,6 +107,7 @@ it('closes its menu when Tab moves on past it', async () => {
   const user = userEvent.setup()
   render(<LanguageProvider><MemoryRouter>
     <OwnerSiteCard site={{ id: 42, title: 'Bakery', slug: 'bakery', published: false }} />
+    <button type="button">Next card</button>
   </MemoryRouter></LanguageProvider>)
   screen.getByRole('button', { name: 'Project actions: Bakery' }).focus()
   await user.keyboard('{ArrowDown}{End}')
@@ -114,7 +115,7 @@ it('closes its menu when Tab moves on past it', async () => {
   const restore = focusoutWithoutRelatedTarget()
   try {
     await user.tab()
-    expect(screen.getByRole('link', { name: 'Continue editing: Bakery' })).toHaveFocus()
+    expect(screen.getByRole('button', { name: 'Next card' })).toHaveFocus()
     await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
   } finally {
     restore()

@@ -96,10 +96,10 @@ describe('DashboardHeader tabs', () => {
     renderHeader('projects')
     const nav = screen.getByRole('navigation', { name: 'Quick navigation' })
     expect(within(nav).getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
-      '/', '/sites', '/community', '/favorites', '/profile',
+      '/', '/sites', '/explore', '/favorites', '/profile',
     ])
     expect(within(nav).getByRole('link', { name: 'My sites' })).toHaveAttribute('aria-current', 'page')
-    expect(within(nav).getByRole('link', { name: 'Explore' })).not.toHaveAttribute('aria-current')
+    expect(within(nav).getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current')
   })
 
   it('does not mount the phone bottom navigation on a desktop', () => {
@@ -115,12 +115,15 @@ describe('the desktop header', () => {
   beforeEach(() => { vi.mocked(useMediaQuery).mockReturnValue(true) })
 
   it('keeps the search field in view and the tabs on their own pages', () => {
-    renderHeader('profile')
+    renderHeader('explore')
     expect(screen.getByRole('searchbox', { name: 'Search sites and creators' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Search', exact: true })).not.toBeInTheDocument()
     const nav = screen.getByRole('navigation', { name: 'Navigation' })
+    expect(within(nav).getByRole('link', { name: 'Home' })).toHaveAttribute('href', '/')
     expect(within(nav).getByRole('link', { name: 'My sites' })).toHaveAttribute('href', '/sites')
-    expect(within(nav).getByRole('link', { name: 'Profile' })).toHaveAttribute('aria-current', 'page')
+    expect(within(nav).getByRole('link', { name: 'Explore' })).toHaveAttribute('href', '/explore')
+    expect(within(nav).getByRole('link', { name: 'Explore' })).toHaveAttribute('aria-current', 'page')
+    expect(within(nav).getByRole('link', { name: 'Blocks' })).toHaveAttribute('href', '/community')
   })
 
   it('closes the account menu on Esc and gives the keyboard back to its button', async () => {

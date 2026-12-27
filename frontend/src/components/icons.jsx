@@ -391,3 +391,17 @@ export const ListIcon = (p) => (
     <path d="M3 6h.01M3 12h.01M3 18h.01" />
   </Icon>
 )
+
+export const HomeIcon = (p) => (
+  <Icon {...p}>
+    <path d="M3 10.5 12 3l9 7.5" />
+    <path d="M5 9.5V20a1 1 0 0 0 1 1h4.5v-6h3v6H18a1 1 0 0 0 1-1V9.5" />
+  </Icon>
+)
+
+export const CompassIcon = (p) => (
+  <Icon {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <polygon points="15.8 8.2 13.7 13.7 8.2 15.8 10.3 10.3 15.8 8.2" />
+  </Icon>
+)

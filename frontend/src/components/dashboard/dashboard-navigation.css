@@ -128,9 +128,18 @@
 :root[data-surface="app"] .studio-side-pins {
   margin-top: 22px;
 }
-:root[data-surface="app"] .studio-side-pin-icon {
+:root[data-surface="app"] .studio-side-pin-badge {
+  display: grid;
+  place-items: center;
   flex: none;
-  color: var(--studio-text-faint);
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid var(--studio-border);
+  background: var(--studio-panel-raised);
+  color: var(--studio-text-muted);
+  font-size: 0.6875rem;
+  font-weight: 650;
 }
 
 :root[data-surface="app"] .studio-side-footer {
@@ -248,15 +257,16 @@
   min-width: 0;
 }
 :root[data-surface="app"] .studio-bar-search {
-  width: min(360px, 100%);
-  min-width: 210px;
+  width: min(300px, 100%);
+  min-width: 190px;
 }
 :root[data-surface="app"] .studio-bar-search .dashboard-search {
-  min-height: 34px;
-  height: 34px;
+  min-height: 36px;
+  height: 36px;
   border-color: transparent;
-  border-radius: var(--studio-radius-sm);
+  border-radius: var(--studio-radius);
   background: transparent;
+  box-shadow: none;
 }
 :root[data-surface="app"] .studio-bar-search .dashboard-search:hover {
   background: var(--studio-control);
@@ -264,22 +274,31 @@
 :root[data-surface="app"] .studio-bar-search .dashboard-search:focus-within {
   border-color: var(--studio-border-strong);
   background: var(--studio-panel-raised);
+  box-shadow: 0 0 0 3px var(--studio-focus-ring);
 }
-:root[data-surface="app"] .studio-bar-search button[type="submit"] {
-  min-height: 34px;
-  height: 34px;
-  padding-inline: 10px;
-  border-color: transparent;
-  border-radius: var(--studio-radius-sm);
-  background: transparent;
-  color: var(--studio-text-muted);
-  font-size: 0.78125rem;
-  font-weight: 520;
+:root[data-surface="app"] .studio-bar-search .dashboard-search input {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  padding-right: 54px;
+  font-size: 0.8125rem;
 }
-:root[data-surface="app"] .studio-bar-search button[type="submit"]:hover:not(:disabled) {
-  background: var(--studio-control);
-  color: var(--studio-text);
-  border-color: transparent;
+:root[data-surface="app"] .studio-search-kbd {
+  position: absolute;
+  right: 8px;
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--studio-border);
+  border-radius: 5px;
+  background: var(--studio-panel-raised);
+  color: var(--studio-text-faint);
+  font-family: var(--font-ui);
+  font-size: 0.6875rem;
+  font-weight: 550;
+  letter-spacing: -0.01em;
+  pointer-events: none;
 }
 
 :root[data-surface="app"] .studio-guest-pill {

@@ -301,13 +301,32 @@
     border-color: var(--studio-border);
     background: var(--studio-panel-raised);
   }
-  :root[data-surface="app"] :is(.dashboard-site-card, .dashboard-workspace-project) {
+  :root[data-surface="app"] .dashboard-site-card {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  :root[data-surface="app"] .dashboard-site-card-media {
+    padding: 0;
+    background: transparent;
+  }
+  :root[data-surface="app"] .dashboard-site-card-preview {
+    border: 1px solid var(--studio-border);
+    border-radius: 9px;
+    background: var(--studio-panel);
+    transition: border-color 140ms ease;
+  }
+  :root[data-surface="app"] .dashboard-site-card:hover .dashboard-site-card-preview {
+    border-color: var(--studio-border-strong);
+  }
+  :root[data-surface="app"] .dashboard-site-card-body {
+    padding: 10px 2px 0;
+  }
+  :root[data-surface="app"] .dashboard-workspace-project {
     border: 1px solid var(--studio-border);
     border-radius: var(--studio-radius-lg);
     box-shadow: none;
-  }
-  :root[data-surface="app"] .dashboard-site-card:hover {
-    border-color: var(--studio-border-strong);
   }
   :root[data-surface="app"] .dashboard-site-card-favorite,
   :root[data-surface="app"] .dashboard-site-card-pin {

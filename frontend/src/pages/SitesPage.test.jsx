@@ -96,11 +96,10 @@ describe('My sites order', () => {
 })
 
 describe('My sites creation', () => {
-  it('opens the new-site wizard from the grid', async () => {
+  it('opens the new-site wizard from the header action', async () => {
     renderPage()
-    const tile = await screen.findByRole('button', { name: 'New site' })
-    expect(tile).toHaveAccessibleDescription('Choose a template, use AI, or bring your own HTML.')
-    fireEvent.click(tile)
+    const trigger = await screen.findByRole('button', { name: 'Create new site' })
+    fireEvent.click(trigger)
     expect(screen.getByRole('dialog', { name: 'Create a site' })).toBeInTheDocument()
   })
 

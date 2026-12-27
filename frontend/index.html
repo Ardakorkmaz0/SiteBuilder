@@ -12,10 +12,10 @@
       // src/ui/surface.js say (src/ui/firstPaint.test.js holds them together).
       (function () {
         var saved = null
-        try { saved = localStorage.getItem('pwb_ui_theme') } catch (e) { /* no storage: dark, as ever */ }
-        var light = saved === 'light' || (saved === 'system' && !matchMedia('(prefers-color-scheme: dark)').matches)
+        try { saved = localStorage.getItem('pwb_ui_theme') } catch (e) { /* no storage: light default */ }
+        var dark = saved === 'dark' || (saved === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)
         var page = document.documentElement
-        page.dataset.uiTheme = page.style.colorScheme = light ? 'light' : 'dark'
+        page.dataset.uiTheme = page.style.colorScheme = dark ? 'dark' : 'light'
         page.dataset.surface = /^\/(editor|code)(\/|$)/.test(location.pathname) ? 'editor' : 'app'
       })()
     </script>

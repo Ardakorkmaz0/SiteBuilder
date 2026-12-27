@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import LanguageProvider from '../i18n/LanguageProvider.jsx'
 import UiThemeProvider from '../ui/UiThemeProvider.jsx'
 import ExplorePage from '../pages/ExplorePage.jsx'
+import HomePage from '../pages/HomePage.jsx'
 import FavoritesPage from '../pages/FavoritesPage.jsx'
 import TemplatePicker from './editor/TemplatePicker.jsx'
 import MobileEditorPreview from './editor/MobileEditorPreview.jsx'
@@ -125,7 +126,7 @@ describe('responsive and accessibility guards', () => {
         favorite_count: 3,
       },
     ])
-    renderWithShell(<ExplorePage />)
+    renderWithShell(<HomePage />)
 
     // The project's own name is the heading; the continue link says the rest.
     expect(await screen.findByRole('heading', { name: 'Latest portfolio' })).toBeInTheDocument()

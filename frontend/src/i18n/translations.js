@@ -1,6 +1,10 @@
 import { TURKISH_TRANSLATIONS, extendTranslations, registerBaseTranslations } from './store.js'
 
 const BASE_TURKISH_TRANSLATIONS = {
+  'Delete “{title}”? This cannot be undone.': '“{title}” silinsin mi? Bu işlem geri alınamaz.',
+  'Edit profile': 'Profili düzenle',
+  'Published sites': 'Yayındaki siteler',
+  'SEO': 'SEO',
   'Card view': 'Kart görünümü',
   'List view': 'Liste görünümü',
   'View mode': 'Görünüm biçimi',

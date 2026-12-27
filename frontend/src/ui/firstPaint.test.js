@@ -18,8 +18,8 @@ afterEach(() => {
 
 describe('the page before the app is there', () => {
   it.each([
-    [null, false, 'dark'], [null, true, 'dark'], ['dark', false, 'dark'], ['light', true, 'light'],
-    ['system', true, 'dark'], ['system', false, 'light'], ['junk', false, 'dark'],
+    [null, false, 'light'], [null, true, 'light'], ['dark', false, 'dark'], ['light', true, 'light'],
+    ['system', true, 'dark'], ['system', false, 'light'], ['junk', false, 'light'],
   ])('with %s chosen, on a device whose dark setting is %s, is %s', (saved, dark, theme) => {
     vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({ matches: dark && query === '(prefers-color-scheme: dark)' }))
     if (saved) localStorage.setItem('pwb_ui_theme', saved)
@@ -36,9 +36,9 @@ describe('the page before the app is there', () => {
     }
   })
 
-  it('is dark where the browser keeps no storage', () => {
+  it('is light where the browser keeps no storage', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied') })
     new Function(script)()
-    expect(shown()).toEqual({ theme: 'dark', scheme: 'dark', surface: 'app' })
+    expect(shown()).toEqual({ theme: 'light', scheme: 'light', surface: 'app' })
   })
 })

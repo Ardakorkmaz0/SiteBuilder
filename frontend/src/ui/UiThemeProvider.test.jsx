@@ -7,18 +7,18 @@ import { useUiTheme } from './useUiTheme.js'
 describe('UiThemeProvider', () => {
   beforeEach(() => localStorage.clear())
 
-  it('starts in Studio dark mode when no preference exists', () => {
-    expect(readUiThemePreference()).toBe('dark')
+  it('starts in Studio light mode when no preference exists', () => {
+    expect(readUiThemePreference()).toBe('light')
   })
 
-  it('persists an explicit light preference', () => {
+  it('persists an explicit dark preference', () => {
     const { result } = renderHook(() => useUiTheme(), { wrapper: UiThemeProvider })
 
-    act(() => result.current.setPreference('light'))
+    act(() => result.current.setPreference('dark'))
 
-    expect(result.current.theme).toBe('light')
-    expect(document.documentElement.dataset.uiTheme).toBe('light')
-    expect(localStorage.getItem('pwb_ui_theme')).toBe('light')
+    expect(result.current.theme).toBe('dark')
+    expect(document.documentElement.dataset.uiTheme).toBe('dark')
+    expect(localStorage.getItem('pwb_ui_theme')).toBe('dark')
   })
 
   it('is on the page before the app is drawn, as it was chosen', () => {
@@ -29,9 +29,9 @@ describe('UiThemeProvider', () => {
       return [document.documentElement.dataset.uiTheme, document.documentElement.style.colorScheme]
     }
     const matchMedia = vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({ matches: query === '(prefers-color-scheme: dark)' }))
-    expect(shown()).toEqual(['dark', 'dark'])
-    localStorage.setItem('pwb_ui_theme', 'light')
     expect(shown()).toEqual(['light', 'light'])
+    localStorage.setItem('pwb_ui_theme', 'dark')
+    expect(shown()).toEqual(['dark', 'dark'])
     localStorage.setItem('pwb_ui_theme', 'system')
     expect(shown()).toEqual(['dark', 'dark'])
     matchMedia.mockImplementation(() => ({ matches: false }))

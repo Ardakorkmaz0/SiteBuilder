@@ -10,7 +10,9 @@ import SitePreview from './SitePreview.jsx'
 // live thumbnail, so the list stays short on purpose.
 const SUGGESTED_SITES = 3
 
-export default function DashboardGlobalSearch({ mobile = false, onNavigate, initialQuery = '', resultType = 'all', label, formLabel }) {
+export default function DashboardGlobalSearch({
+  mobile = false, compactBar = false, onNavigate, initialQuery = '', resultType = 'all', label, formLabel,
+}) {
   const { t } = useLanguage()
   const navigate = useNavigate()
   const [query, setQuery] = useState(initialQuery)
@@ -134,7 +136,7 @@ export default function DashboardGlobalSearch({ mobile = false, onNavigate, init
           aria-expanded={open}
           placeholder={t('Search sites or creators…')}
         />
-        {query && (
+        {query ? (
           <button
             type="button"
             onClick={() => { setQuery(''); inputRef.current?.focus() }}
@@ -143,9 +145,15 @@ export default function DashboardGlobalSearch({ mobile = false, onNavigate, init
           >
             ×
           </button>
-        )}
+        ) : compactBar ? (
+          <kbd className="studio-search-kbd" aria-hidden="true">Ctrl K</kbd>
+        ) : null}
       </label>
-      <button type="submit" disabled={!canSearch} className="studio-btn studio-btn-primary min-h-[2.65rem] shrink-0 rounded-full px-4">
+      <button
+        type="submit"
+        disabled={!canSearch}
+        className={compactBar ? 'sr-only' : 'studio-btn studio-btn-primary min-h-[2.65rem] shrink-0 rounded-full px-4'}
+      >
         {t('Search')}
       </button>
 

@@ -13,13 +13,13 @@ import './dashboard-navigation.css'
 import '../../ui/dashboard-theme.css'
 import {
   ChevronDownIcon,
+  CompassIcon,
   FolderIcon,
-  GlobeIcon,
+  HomeIcon,
   LayersIcon,
   LogOutIcon,
   MoreHorizontalIcon,
   PanelLeftIcon,
-  PinIcon,
   SearchIcon,
   ShieldIcon,
   StarIcon,
@@ -58,25 +58,35 @@ export function BrandLogoMark({ size = 30 }) {
 }
 
 const WORKSPACE_NAV = [
-  { id: 'explore', label: 'Explore', to: '/', icon: GlobeIcon },
+  { id: 'home', label: 'Home', to: '/', icon: HomeIcon },
   { id: 'projects', label: 'My sites', to: '/sites', icon: FolderIcon },
   { id: 'favorites', label: 'Favorites', to: '/favorites', icon: StarIcon },
 ]
 
 const COMMUNITY_NAV = [
+  { id: 'explore', label: 'Explore', to: '/explore', icon: CompassIcon },
   { id: 'community', label: 'Blocks', to: '/community', icon: LayersIcon },
-  { id: 'profile', label: 'Profile', to: '/profile', icon: UserIcon },
 ]
 
 const NAV_ITEMS = [
-  { id: 'explore', label: 'Explore', to: '/', icon: GlobeIcon },
+  { id: 'home', label: 'Home', to: '/', icon: HomeIcon },
   { id: 'projects', label: 'My sites', to: '/sites', icon: FolderIcon },
+  { id: 'explore', label: 'Explore', to: '/explore', icon: CompassIcon },
+  { id: 'favorites', label: 'Favorites', to: '/favorites', icon: StarIcon },
+  { id: 'profile', label: 'Profile', to: '/profile', icon: UserIcon },
+]
+
+const MOBILE_MENU_ITEMS = [
+  { id: 'home', label: 'Home', to: '/', icon: HomeIcon },
+  { id: 'projects', label: 'My sites', to: '/sites', icon: FolderIcon },
+  { id: 'explore', label: 'Explore', to: '/explore', icon: CompassIcon },
   { id: 'community', label: 'Blocks', to: '/community', icon: LayersIcon },
   { id: 'favorites', label: 'Favorites', to: '/favorites', icon: StarIcon },
   { id: 'profile', label: 'Profile', to: '/profile', icon: UserIcon },
 ]
 
 const PAGE_LABELS = {
+  home: 'Home',
   explore: 'Explore',
   projects: 'My sites',
   community: 'Blocks',
@@ -248,7 +258,7 @@ function CompactHeader({ current = '', showSearch = true }) {
         {mobileOpen && (
           <div ref={mobileMenuRef} id={menuId} className="dashboard-mobile-menu">
             <nav aria-label={t('Mobile navigation')} className="grid gap-1">
-              {NAV_ITEMS.map(({ id, label, to, icon: NavIcon }) => (
+              {MOBILE_MENU_ITEMS.map(({ id, label, to, icon: NavIcon }) => (
                 <Link
                   key={id}
                   to={to}
@@ -404,7 +414,9 @@ function DesktopHeader({ current = '', showSearch = true }) {
                     className="studio-side-pin-link"
                     title={site.title}
                   >
-                    <PinIcon size={13} className="studio-side-pin-icon" />
+                    <span className="studio-side-pin-badge" aria-hidden="true">
+                      {(site.title || '?').trim().charAt(0).toLocaleUpperCase()}
+                    </span>
                     <span className="studio-side-pin-title">{site.title}</span>
                   </Link>
                 ))}
@@ -437,7 +449,7 @@ function DesktopHeader({ current = '', showSearch = true }) {
           <div className="studio-bar-right">
             {showSearch && (
               <div className="studio-bar-search">
-                <DashboardGlobalSearch />
+                <DashboardGlobalSearch compactBar />
               </div>
             )}
 

@@ -28,6 +28,7 @@ test('profile edits, explore search, favorites and a site report reach the real 
     await expect(page.getByRole('heading', { name: displayName, exact: true })).toBeVisible()
 
     await page.getByRole('link', { name: 'Sitebuilder home', exact: true }).click()
+    await page.getByRole('link', { name: 'Explore', exact: true }).click()
     await page.getByRole('button', { name: 'Portfolio', exact: true }).click()
     const card = cardFor(page, title)
     await expect(card).toBeVisible()
@@ -99,10 +100,10 @@ test('dashboard search expands on demand and phone navigation keeps five working
   await expect(navigation.getByRole('link')).toHaveCount(5)
   const destinations = [
     ['My sites', '/sites'],
-    ['Blocks', '/community'],
+    ['Explore', '/explore'],
     ['Favorites', '/favorites'],
     ['Profile', '/profile'],
-    ['Explore', '/'],
+    ['Home', '/'],
   ]
   for (const [name, path] of destinations) {
     const link = navigation.getByRole('link', { name, exact: true })
