@@ -4,20 +4,21 @@ import { listSites, deleteSite, cloneSite, getSite } from '../api/sites.js'
 import { apiError } from '../utils/errors.js'
 import { GUEST_SITE_LIMIT, useGuestGate } from '../utils/useGuestGate.jsx'
 import { orderSites } from '../utils/siteSort.js'
+import { readPinnedProjectIds, syncPinnedSummaries, writePinnedProjectIds } from '../utils/pinnedProjects.js'
 import { useScrollRestore } from '../utils/useScrollRestore.js'
 import OwnerSiteCard from '../components/dashboard/OwnerSiteCard.jsx'
 import CreateSiteWizard from '../components/dashboard/CreateSiteWizard.jsx'
 import DashboardHeader from '../components/dashboard/DashboardHeader.jsx'
 import DashboardSearch from '../components/dashboard/DashboardSearch.jsx'
-import { FolderIcon, FolderOpenIcon, PlusIcon } from '../components/icons.jsx'
+import { FolderIcon, FolderOpenIcon, LayoutGridIcon, ListIcon, PlusIcon } from '../components/icons.jsx'
 import { useLanguage } from '../i18n/useLanguage.js'
 import { useDocumentTitle } from '../utils/useDocumentTitle.js'
 import { useCompactDashboard } from '../utils/useCompactDashboard.js'
 import WorkspaceLayout from '../components/dashboard/WorkspaceLayout.jsx'
 import DashboardEmptyState from '../components/dashboard/DashboardEmptyState.jsx'
 import '../ui/sites-design.css'
+import '../ui/studio-pages.css'
 
-const PINNED_PROJECTS_KEY = 'pwb_pinned_projects'
 const SORT_KEY = 'pwb_sites_sort'
 const VIEW_KEY = 'pwb_sites_view'
 const SORTS = ['updated', 'name', 'views', 'favorites']
@@ -27,17 +28,6 @@ const FILTERS = [
   ['draft', 'Drafts'],
   ['pinned', 'Pinned'],
 ]
-
-// Pins and the chosen order are this browser's conveniences: a private window
-// or blocked storage only means starting from the defaults.
-function initialPinnedProjects() {
-  try {
-    const stored = JSON.parse(localStorage.getItem(PINNED_PROJECTS_KEY) || '[]')
-    return new Set(Array.isArray(stored) ? stored : [])
-  } catch {
-    return new Set()
-  }
-}
 
 function initialSort() {
   try {
@@ -77,7 +67,7 @@ export default function SitesPage() {
   const [siteFilter, setSiteFilter] = useState('all')
   const [siteSort, setSiteSort] = useState(initialSort)
   const [siteView, setSiteView] = useState(initialView)
-  const [pinnedIds, setPinnedIds] = useState(initialPinnedProjects)
+  const [pinnedIds, setPinnedIds] = useState(readPinnedProjectIds)
   const [busyAction, setBusyAction] = useState('')
   const [createOpen, setCreateOpen] = useState(false)
   const [createOrigin, setCreateOrigin] = useState(null)
@@ -85,7 +75,11 @@ export default function SitesPage() {
   useEffect(() => {
     let alive = true
     listSites()
-      .then((result) => alive && setSites(result))
+      .then((result) => {
+        if (!alive) return
+        setSites(result)
+        syncPinnedSummaries(result, readPinnedProjectIds())
+      })
       .catch((requestError) => {
         if (!alive) return
         setLoadError(apiError(requestError))
@@ -113,8 +107,6 @@ export default function SitesPage() {
 
   useScrollRestore(sites !== null)
 
-  // A guest at the site limit is told what an account changes, with the way to
-  // one, before filling in the wizard for a site the server will not make.
   const { isGuest, gate: guestGate, dialog: guestDialog } = useGuestGate()
 
   function openCreate(event) {
@@ -151,7 +143,11 @@ export default function SitesPage() {
     setError('')
     try {
       await deleteSite(id)
-      setSites((previous) => (previous || []).filter((site) => site.id !== id))
+      setSites((previous) => {
+        const next = (previous || []).filter((site) => site.id !== id)
+        syncPinnedSummaries(next, pinnedIds)
+        return next
+      })
     } catch (requestError) {
       setError(apiError(requestError))
     }
@@ -162,7 +158,8 @@ export default function SitesPage() {
       const next = new Set(previous)
       if (next.has(site.id)) next.delete(site.id)
       else next.add(site.id)
-      remember(PINNED_PROJECTS_KEY, JSON.stringify([...next]))
+      writePinnedProjectIds(next)
+      syncPinnedSummaries(allSites, next)
       return next
     })
   }
@@ -202,7 +199,6 @@ export default function SitesPage() {
     }
   }
 
-  // Said for the view that came up empty, not as a generic "nothing found".
   const trimmedQuery = query.trim()
   const emptyViewText = trimmedQuery
     ? t('No sites match “{query}”.', { query: trimmedQuery })
@@ -213,36 +209,40 @@ export default function SitesPage() {
         : t('Pin a site from its menu to keep it at the top.')
   const showCreateTile = siteFilter === 'all' && !trimmedQuery
 
-  // From 1024px up: the desktop page, its filters a row of chips above the
-  // grid. Phones and tablets get the compact page below.
+  // Desktop (>= 1024px): Studio layout with underline status tabs, inline
+  // search, sort, and Card/List view switch.
   if (!compact) {
     return (
-      <div className="dashboard-page">
+      <div className="dashboard-page sites-design">
         <a href="#sites-main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-[var(--studio-panel-raised)] focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-[var(--studio-accent-hover)] focus:shadow-lg">
           {t('Skip to content')}
         </a>
         <DashboardHeader current="projects" />
 
-        <main id="sites-main" className="dashboard-container">
+        <main id="sites-main" className="studio-main">
           <section aria-labelledby="sites-heading">
-            <div className="dashboard-section-heading">
+            <div className="studio-page-head">
               <div className="min-w-0">
-                <h1 id="sites-heading" className="text-2xl font-semibold text-[var(--studio-text)] sm:text-3xl">{t('My sites')}</h1>
-                <p className="mt-1 text-sm text-[var(--studio-text-muted)]">{t('Create, search, and manage every site you own.')}</p>
+                <h1 id="sites-heading">{t('My sites')}</h1>
+                <p>{t('Create, search, and manage every site you own.')}</p>
               </div>
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <Link to="/code" className="studio-btn studio-btn-secondary min-h-10 px-4">
-                  <FolderOpenIcon size={16} /> {t('Open local project')}
+              <div className="studio-head-actions">
+                <Link to="/code" className="studio-ghost-btn">
+                  <FolderOpenIcon size={15} /> {t('Open local project')}
                 </Link>
-                <button type="button" onClick={openCreate} aria-haspopup="dialog" aria-expanded={createOpen} className="studio-btn studio-btn-primary studio-create-trigger min-h-10 px-4">
-                  <PlusIcon size={16} /> {t('Create new site')}
+                <button
+                  type="button"
+                  onClick={openCreate}
+                  aria-haspopup="dialog"
+                  aria-expanded={createOpen}
+                  className="studio-btn studio-btn-primary studio-create-trigger min-h-9 px-3.5"
+                >
+                  <PlusIcon size={15} /> {t('Create new site')}
                 </button>
               </div>
             </div>
 
-            {/* The same plain figures as the home page and the profile, so the
-                numbers read as one system wherever they appear. */}
-            <dl className="dashboard-section-card mb-6 grid grid-cols-2 gap-x-6 gap-y-4 px-5 py-4 sm:grid-cols-4" aria-label={t('Workspace')} aria-busy={sites === null}>
+            <dl className="studio-stats-row" aria-label={t('Workspace')} aria-busy={sites === null}>
               {[
                 ['Sites', counts.all],
                 ['Published', counts.published],
@@ -257,52 +257,66 @@ export default function SitesPage() {
             </dl>
 
             {error && (
-              <div role="alert" className="studio-status-danger mb-5 rounded-xl border px-4 py-3 text-sm">
+              <div role="alert" className="studio-status-danger mb-5 rounded-[var(--studio-radius)] border px-4 py-3 text-sm">
                 {error}
               </div>
             )}
 
             {allSites.length > 0 && (
-              <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                <div role="group" aria-label={t('Filter projects')} className="dashboard-filter-rail flex max-w-full gap-1.5 overflow-x-auto">
+              <div className="studio-tools-bar">
+                <div role="group" aria-label={t('Filter projects')} className="studio-tab-rail">
                   {FILTERS.filter(([id]) => id !== 'pinned' || counts.pinned > 0 || siteFilter === 'pinned').map(([id, label]) => (
                     <button
                       key={id}
                       type="button"
                       onClick={() => setSiteFilter(id)}
                       aria-pressed={siteFilter === id}
-                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
-                        siteFilter === id
-                          ? 'border-[var(--studio-text)] bg-[var(--studio-text)] text-[var(--studio-panel-raised)]'
-                          : 'border-[var(--studio-border)] bg-[var(--studio-panel-raised)] text-[var(--studio-text-muted)] hover:bg-[var(--studio-control-hover)] hover:text-[var(--studio-text)]'
-                      }`}
+                      className="studio-tab-btn"
                     >
                       {t(label)}{' '}
-                      <span className="tabular-nums opacity-70">{counts[id]}</span>
+                      <span className="studio-tab-count">{counts[id]}</span>
                     </button>
                   ))}
                 </div>
-                <div className="flex min-w-0 gap-2">
+                <div className="studio-tools-right">
                   <DashboardSearch
                     value={query}
                     onChange={setQuery}
                     label={t('Search your sites…')}
                     placeholder={t('Search your sites…')}
-                    className="min-w-0 flex-1 lg:w-[20rem] lg:flex-none [&_input]:pr-3"
+                    className="w-56 [&_input]:pr-3"
                   />
-                  {/* Narrow on a phone, so the search beside it keeps room for
-                      its own words. */}
                   <select
                     aria-label={t('Sort projects')}
                     value={siteSort}
                     onChange={(event) => chooseSort(event.target.value)}
-                    className="studio-input h-[2.65rem] w-[8.75rem] shrink-0 rounded-full px-3 text-xs font-semibold sm:w-auto"
+                    className="studio-input h-9 px-3 text-xs font-medium"
                   >
                     <option value="updated">{t('Recently updated')}</option>
                     <option value="name">{t('Name')}</option>
                     <option value="views">{t('Most viewed')}</option>
                     <option value="favorites">{t('Most favorited')}</option>
                   </select>
+                  <div role="group" aria-label={t('View mode')} className="studio-device-modes">
+                    <button
+                      type="button"
+                      aria-label={t('Card view')}
+                      title={t('Card view')}
+                      aria-pressed={siteView === 'grid'}
+                      onClick={() => chooseView('grid')}
+                    >
+                      <LayoutGridIcon size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={t('List view')}
+                      title={t('List view')}
+                      aria-pressed={siteView === 'list'}
+                      onClick={() => chooseView('list')}
+                    >
+                      <ListIcon size={15} />
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
@@ -313,7 +327,7 @@ export default function SitesPage() {
                 <button type="button" className="studio-btn studio-btn-secondary px-4" onClick={retryLoad}>{t('Try again')}</button>
               </div>
             ) : sites === null ? (
-              <div role="status" aria-label={t('Loading…')} className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              <div role="status" aria-label={t('Loading…')} className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
                 {[0, 1, 2].map((item) => (
                   <div key={item} className="dashboard-site-card">
                     <div className="dashboard-site-card-media"><div className="h-40 bg-[var(--studio-control)]" /></div>
@@ -327,7 +341,7 @@ export default function SitesPage() {
               </div>
             ) : allSites.length === 0 ? (
               <div className="dashboard-section-card border-dashed px-6 py-16 text-center">
-                <div className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-2xl bg-[var(--studio-accent-soft)] text-[var(--studio-accent-hover)]">
+                <div className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-xl bg-[var(--studio-accent-soft)] text-[var(--studio-accent-text)]">
                   <FolderIcon size={22} />
                 </div>
                 <h2 className="text-lg font-semibold text-[var(--studio-text)]">{t('No sites yet')}</h2>
@@ -344,7 +358,7 @@ export default function SitesPage() {
                 <button type="button" onClick={showAll} className="studio-btn studio-btn-secondary mt-4 min-h-9 px-4">{t('Show all sites')}</button>
               </div>
             ) : (
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              <div className={siteView === 'list' ? 'sites-list' : 'grid gap-5 sm:grid-cols-2 xl:grid-cols-3'}>
                 {showCreateTile && (
                   <button
                     type="button"
@@ -353,19 +367,18 @@ export default function SitesPage() {
                     aria-expanded={createOpen}
                     aria-labelledby="new-site-tile-name"
                     aria-describedby="new-site-tile-hint"
-                    className="studio-create-trigger group flex min-h-[18rem] flex-col items-center justify-center gap-3 rounded-[var(--studio-radius-lg)] border border-dashed border-[var(--studio-border-strong)] bg-[color-mix(in_srgb,var(--studio-panel-raised)_55%,transparent)] p-6 text-center transition-colors hover:border-[var(--studio-accent)] hover:bg-[var(--studio-accent-soft)]"
+                    className="studio-create-trigger sites-create-tile"
                   >
-                    <span className="grid h-12 w-12 place-items-center rounded-2xl border border-[var(--studio-border)] bg-[var(--studio-panel-raised)] text-[var(--studio-accent-hover)] shadow-[var(--studio-shadow-sm)] transition-colors group-hover:border-[var(--studio-accent)]">
-                      <PlusIcon size={22} />
-                    </span>
-                    <span id="new-site-tile-name" className="text-sm font-semibold text-[var(--studio-text)]">{t('New site')}</span>
-                    <span id="new-site-tile-hint" className="max-w-[16rem] text-xs leading-5 text-[var(--studio-text-muted)]">{t('Choose a template, use AI, or bring your own HTML.')}</span>
+                    <span><PlusIcon size={22} /></span>
+                    <span id="new-site-tile-name">{t('New site')}</span>
+                    <span id="new-site-tile-hint">{t('Choose a template, use AI, or bring your own HTML.')}</span>
                   </button>
                 )}
                 {visibleSites.map((site) => (
                   <OwnerSiteCard
                     key={site.id}
                     site={site}
+                    view={siteView}
                     isPinned={pinnedIds.has(site.id)}
                     onTogglePin={onTogglePin}
                     onDelete={({ id }) => onDelete(id)}
@@ -469,15 +482,33 @@ export default function SitesPage() {
           ) : (
             <div className={siteView === 'list' ? 'sites-list' : 'workspace-grid'}>
               {showCreateTile && (
-                <button type="button" onClick={openCreate} aria-haspopup="dialog" aria-expanded={createOpen}
-                  aria-labelledby="new-site-tile-name" aria-describedby="new-site-tile-hint" className="studio-create-trigger sites-create-tile">
+                <button
+                  type="button"
+                  onClick={openCreate}
+                  aria-haspopup="dialog"
+                  aria-expanded={createOpen}
+                  aria-labelledby="new-site-tile-name"
+                  aria-describedby="new-site-tile-hint"
+                  className="studio-create-trigger sites-create-tile"
+                >
                   <span><PlusIcon size={22} /></span>
                   <span id="new-site-tile-name">{t('New site')}</span>
                   <span id="new-site-tile-hint">{t('Choose a template, use AI, or bring your own HTML.')}</span>
                 </button>
               )}
-              {visibleSites.map((site) => <OwnerSiteCard key={site.id} site={site} view={siteView} isPinned={pinnedIds.has(site.id)} onTogglePin={onTogglePin}
-                onDelete={({ id }) => onDelete(id)} onDuplicate={onDuplicate} onExport={onExport} busyAction={busyAction} />)}
+              {visibleSites.map((site) => (
+                <OwnerSiteCard
+                  key={site.id}
+                  site={site}
+                  view={siteView}
+                  isPinned={pinnedIds.has(site.id)}
+                  onTogglePin={onTogglePin}
+                  onDelete={({ id }) => onDelete(id)}
+                  onDuplicate={onDuplicate}
+                  onExport={onExport}
+                  busyAction={busyAction}
+                />
+              ))}
             </div>
           )}
         </section>

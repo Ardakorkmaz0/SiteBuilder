@@ -10,6 +10,7 @@ import { useScrollRestore } from '../utils/useScrollRestore.js'
 import DashboardHeader, { DashboardAvatar } from '../components/dashboard/DashboardHeader.jsx'
 import WorkspaceLayout from '../components/dashboard/WorkspaceLayout.jsx'
 import '../ui/profile-design.css'
+import '../ui/studio-pages.css'
 import { useCompactDashboard } from '../utils/useCompactDashboard.js'
 import {
   ArrowRightIcon,
@@ -182,16 +183,14 @@ function Profile() {
         </a>
         <DashboardHeader current="profile" />
 
-        <main id="profile-main" className="dashboard-container">
-          <div className="dashboard-page-heading">
+        <main id="profile-main" className="studio-main">
+          <div className="studio-page-head">
             <div>
-              <div>
-                <h1 className="text-2xl font-semibold text-[var(--studio-text)] sm:text-3xl">{t('Profile')}</h1>
-                <p className="mt-1 text-sm text-[var(--studio-text-muted)]">{t('Your public identity across Sitebuilder.')}</p>
-              </div>
+              <h1>{t('Profile')}</h1>
+              <p>{t('Your public identity across Sitebuilder.')}</p>
             </div>
             {user?.id && (
-              <Link to={`/u/${user.id}`} className="studio-btn studio-btn-secondary min-h-10 px-3.5">
+              <Link to={`/u/${user.id}`} className="studio-btn studio-btn-secondary min-h-9 px-3.5">
                 <GlobeIcon size={15} /> {t('View public profile')}
               </Link>
             )}
@@ -209,7 +208,7 @@ function Profile() {
               <div className="mt-4 h-5 w-48 rounded bg-[var(--studio-control)]" />
             </div>
           ) : (
-            <section className="dashboard-welcome mb-6 p-5 sm:p-7" aria-labelledby="profile-name">
+            <section className="studio-profile-identity" aria-labelledby="profile-name">
               <div className="relative z-10 flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
                 <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-center">
                   <div className="relative w-fit">
@@ -398,16 +397,16 @@ function Profile() {
                   <div>
                     <h2 id="launch-checklist-heading" className="font-semibold text-[var(--studio-text)]">{t('Make your workspace ready')}</h2>
                   </div>
-                  <span className="text-xs font-bold text-[var(--studio-accent-hover)]">{completedLaunchSteps}/{launchSteps.length}</span>
+                  <span className="text-xs font-medium tabular-nums text-[var(--studio-text-muted)]">{completedLaunchSteps}/{launchSteps.length}</span>
                 </div>
-                <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[var(--studio-control)]">
-                  <span className="block h-full rounded-full bg-[var(--studio-accent)]" style={{ width: `${completedLaunchSteps / launchSteps.length * 100}%` }} />
+                <div className="mt-3 h-1 overflow-hidden rounded-full bg-[var(--studio-control)]">
+                  <span className="block h-full rounded-full bg-[var(--studio-text)]" style={{ width: `${completedLaunchSteps / launchSteps.length * 100}%` }} />
                 </div>
                 <div className="mt-4 space-y-2.5">
                   {launchSteps.map((step) => (
                     <div key={step.label} className="flex items-center gap-2 text-xs">
-                      <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-full border ${step.done ? 'border-[var(--studio-success)] bg-[var(--studio-success-soft)] text-[var(--studio-success)]' : 'border-[var(--studio-border)] text-[var(--studio-text-faint)]'}`}>
-                        {step.done && <CheckIcon size={12} />}
+                      <span className={`grid h-4 w-4 shrink-0 place-items-center rounded-full border ${step.done ? 'border-[var(--studio-border-strong)] bg-transparent text-[var(--studio-success)]' : 'border-[var(--studio-border)] text-[var(--studio-text-faint)]'}`}>
+                        {step.done && <CheckIcon size={11} />}
                       </span>
                       <span className={step.done ? 'text-[var(--studio-text-muted)] line-through' : 'font-medium text-[var(--studio-text)]'}>{step.label}</span>
                     </div>
@@ -419,7 +418,7 @@ function Profile() {
                 <section className="dashboard-section-card p-5" aria-labelledby="activity-heading">
                   <div className="flex items-center justify-between gap-3">
                     <h2 id="activity-heading" className="font-semibold text-[var(--studio-text)]">{t('Recent changes')}</h2>
-                    <Link to="/sites" className="flex items-center gap-1 text-xs font-semibold text-[var(--studio-accent-hover)] hover:underline">
+                    <Link to="/sites" className="flex items-center gap-1 text-xs font-medium text-[var(--studio-text-muted)] hover:text-[var(--studio-text)]">
                       {t('All sites')} <ArrowRightIcon size={13} />
                     </Link>
                   </div>

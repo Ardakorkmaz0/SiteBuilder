@@ -23,6 +23,7 @@ import { useEscapeToClose } from '../ui/useEscapeToClose.js'
 import { closeWhenFocusLeaves } from '../ui/closeWhenFocusLeaves.js'
 import { useCompactDashboard } from '../utils/useCompactDashboard.js'
 import '../ui/community-design.css'
+import '../ui/studio-pages.css'
 import { ArrowRightIcon, BanIcon, FlagIcon, GlobeIcon, LayersIcon, MoreHorizontalIcon, TrashIcon } from '../components/icons.jsx'
 import {
   listComponents,
@@ -300,37 +301,23 @@ export default function CommunityPage() {
           {t('Skip to content')}
         </a>
         <DashboardHeader current="community" />
-        <main id="community-main" className="dashboard-container">
+        <main id="community-main" className="studio-main">
           <section aria-labelledby="blocks-heading">
-            <div className="dashboard-section-heading">
+            <div className="studio-page-head">
               <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h1 id="blocks-heading" className="text-2xl font-semibold text-[var(--studio-text)] sm:text-3xl">
-                    {t('Community blocks')}
-                  </h1>
-                  <span className="studio-status-warning rounded-full border px-2 py-0.5 text-[11px] font-semibold">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <h1 id="blocks-heading">{scope === 'mine' ? t('My blocks') : t('Community blocks')}</h1>
+                  <span className="rounded border border-[var(--studio-border)] px-2 py-0.5 text-[11px] font-medium text-[var(--studio-text-muted)]">
                     {t('In development')}
                   </span>
                 </div>
-                <p className="mt-1 text-sm text-[var(--studio-text-muted)]">
+                <p>
                   {scope === 'mine'
                     ? t('Everything you shared, public and private.')
                     : t('Blocks other people made, ready to drop into a site of your own.')}
                 </p>
               </div>
-              <DashboardSearch
-                value={query}
-                onChange={setQuery}
-                label={t('Search blocks…')}
-                placeholder={t('Search blocks…')}
-                className="w-full lg:w-[22rem]"
-              />
-            </div>
-
-            <div className="mb-5 flex flex-wrap items-center gap-2">
-              {/* Two shelves, not a filter: the community grid, and your own —
-                  where a private block is the only place it can be seen. */}
-              <div className="studio-segment shrink-0">
+              <div className="studio-segment shrink-0" role="group" aria-label={t('Block library')}>
                 {[['', 'Community'], ['mine', 'My blocks']].map(([value, label]) => (
                   <button
                     key={value || 'all'}
@@ -343,22 +330,30 @@ export default function CommunityPage() {
                   </button>
                 ))}
               </div>
-              <div className="dashboard-filter-rail flex max-w-full gap-1.5 overflow-x-auto" aria-label={t('Block categories')}>
+            </div>
+
+            <div className="studio-tools-bar">
+              <div className="studio-tab-rail" role="group" aria-label={t('Block categories')}>
                 {CATEGORIES.map(([value, label]) => (
                   <button
                     key={value || 'all'}
                     type="button"
                     onClick={() => setCategory(value)}
                     aria-pressed={category === value}
-                    className={`shrink-0 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
-                      category === value
-                        ? 'border-[var(--studio-text)] bg-[var(--studio-text)] text-[var(--studio-panel-raised)]'
-                        : 'border-[var(--studio-border)] bg-[var(--studio-panel-raised)] text-[var(--studio-text-muted)] hover:bg-[var(--studio-control-hover)] hover:text-[var(--studio-text)]'
-                    }`}
+                    className="studio-tab-btn"
                   >
                     {t(label)}
                   </button>
                 ))}
+              </div>
+              <div className="studio-tools-right">
+                <DashboardSearch
+                  value={query}
+                  onChange={setQuery}
+                  label={t('Search blocks…')}
+                  placeholder={t('Search blocks…')}
+                  className="w-60"
+                />
               </div>
             </div>
 
@@ -434,7 +429,7 @@ export default function CommunityPage() {
       <div className="min-w-0">
         <div className="community-title-line">
           <h1 id="blocks-heading">{scope === 'mine' ? t('My blocks') : t('Community blocks')}</h1>
-          <span className="studio-status-warning community-development">{t('In development')}</span>
+          <span className="community-development border-[var(--studio-border)] text-[var(--studio-text-muted)]">{t('In development')}</span>
         </div>
         <p>{scope === 'mine'
           ? t('Everything you shared, public and private.')

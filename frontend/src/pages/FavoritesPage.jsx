@@ -14,6 +14,7 @@ import { StarIcon } from '../components/icons.jsx'
 import { useCompactDashboard } from '../utils/useCompactDashboard.js'
 import { useLanguage } from '../i18n/useLanguage.js'
 import { useDocumentTitle } from '../utils/useDocumentTitle.js'
+import '../ui/studio-pages.css'
 
 export default function FavoritesPage() {
   const { t } = useLanguage()
@@ -105,23 +106,19 @@ export default function FavoritesPage() {
         </a>
         <DashboardHeader current="favorites" />
 
-        {/* The same section chrome Explore and Blocks use — a library page is a
-            library page, whichever one you are on. */}
-        <main id="favorites-main" className="dashboard-container">
+        <main id="favorites-main" className="studio-main">
           <section aria-labelledby="favorites-heading">
-            <div className="dashboard-section-heading">
+            <div className="studio-page-head">
               <div className="min-w-0">
-                <h1 id="favorites-heading" className="truncate text-2xl font-semibold text-[var(--studio-text)] sm:text-3xl">
-                  {t('Favorites')}
-                </h1>
-                <p className="mt-1 text-sm text-[var(--studio-text-muted)]">{t('Sites you starred on Explore.')}</p>
+                <h1 id="favorites-heading">{t('Favorites')}</h1>
+                <p>{t('Sites you starred on Explore.')}</p>
               </div>
               <DashboardSearch
                 value={searchQuery}
                 onChange={setSearchQuery}
                 label={t('Search favorites')}
                 placeholder={t('Search your favorites…')}
-                className="w-full lg:w-[22rem]"
+                className="w-full sm:w-72"
               />
             </div>
 

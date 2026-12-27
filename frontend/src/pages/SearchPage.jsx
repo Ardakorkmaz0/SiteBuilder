@@ -11,6 +11,7 @@ import DashboardEmptyState from '../components/dashboard/DashboardEmptyState.jsx
 import { useCompactDashboard } from '../utils/useCompactDashboard.js'
 import { useLanguage } from '../i18n/useLanguage.js'
 import { useDocumentTitle } from '../utils/useDocumentTitle.js'
+import '../ui/studio-pages.css'
 
 function SearchResults({ query, type, filterProps, heading, compact }) {
   const { t } = useLanguage()
@@ -77,17 +78,18 @@ function SearchResults({ query, type, filterProps, heading, compact }) {
   if (!compact) {
     return (
       <>
-        <div className="dashboard-filter-rail mb-7 flex w-fit max-w-full gap-1" role="group" aria-label={t('Search filters')}>
-          {filters.map((filter) => {
-            const count = counts && (filter.value === 'all' ? counts.users + counts.sites : counts[filter.value])
-            return (
-              <button key={filter.value} type="button" {...filterProps(filter.value)}
-                className={`studio-btn gap-2 px-3 sm:px-5 ${type === filter.value ? 'studio-btn-primary' : 'text-[var(--studio-text-muted)]'}`}>
-                {filter.label}{' '}
-                {count !== undefined && <span className="text-xs tabular-nums opacity-75">{count}</span>}
-              </button>
-            )
-          })}
+        <div className="studio-tools-bar">
+          <div className="studio-tab-rail" role="group" aria-label={t('Search filters')}>
+            {filters.map((filter) => {
+              const count = counts && (filter.value === 'all' ? counts.users + counts.sites : counts[filter.value])
+              return (
+                <button key={filter.value} type="button" {...filterProps(filter.value)} className="studio-tab-btn">
+                  {filter.label}{' '}
+                  {count !== undefined && <span className="studio-tab-count">{count}</span>}
+                </button>
+              )
+            })}
+          </div>
         </div>
 
         {!validQuery ? <p className="dashboard-section-card p-8 text-sm text-[var(--studio-text-muted)]">{t('Type at least 2 characters to search.')}</p>
@@ -209,8 +211,8 @@ export default function SearchPage() {
         <a href="#search-main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-[var(--studio-panel-raised)] focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-[var(--studio-accent-hover)] focus:shadow-lg">
           {t('Skip to content')}
         </a>
-        <DashboardHeader showSearch={false} />
-        <main id="search-main" className="dashboard-container">
+        <DashboardHeader current="search" showSearch={false} />
+        <main id="search-main" className="studio-main">
           <div className="mb-6">
             <h1 className="mb-4 text-2xl font-semibold text-[var(--studio-text)] sm:text-3xl">{t('Search results')}</h1>
             <DashboardGlobalSearch key={`${query}:${type}`} initialQuery={query} resultType={type} label={t('Search query')} formLabel={t('Search results')} />

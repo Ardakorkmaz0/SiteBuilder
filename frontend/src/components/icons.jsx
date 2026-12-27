@@ -368,3 +368,26 @@ export const InstagramIcon = (p) => (
 export const MaximizeIcon = (p) => <NodeIcon name="maximize" {...p} />
 
 export const MinimizeIcon = (p) => <NodeIcon name="minimize" {...p} />
+
+export const PanelLeftIcon = (p) => (
+  <Icon {...p}>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <path d="M9 4v16" />
+  </Icon>
+)
+
+export const LayoutGridIcon = (p) => (
+  <Icon {...p}>
+    <rect x="3" y="3" width="7" height="7" rx="1.5" />
+    <rect x="14" y="3" width="7" height="7" rx="1.5" />
+    <rect x="3" y="14" width="7" height="7" rx="1.5" />
+    <rect x="14" y="14" width="7" height="7" rx="1.5" />
+  </Icon>
+)
+
+export const ListIcon = (p) => (
+  <Icon {...p}>
+    <path d="M8 6h13M8 12h13M8 18h13" />
+    <path d="M3 6h.01M3 12h.01M3 18h.01" />
+  </Icon>
+)

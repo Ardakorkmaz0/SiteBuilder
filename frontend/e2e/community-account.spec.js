@@ -79,9 +79,9 @@ test('profile edits, explore search, favorites and a site report reach the real 
 })
 
 // Phones and tablets (below 1024px) get the compact dashboard: search behind
-// an icon, three destinations in a bar at the bottom. Desktops keep the
-// original header, which the test above uses.
-test('dashboard search expands on demand and phone navigation keeps three working destinations', async ({ page }) => {
+// an icon and five destinations in the Studio bottom navigation bar. Desktops
+// use the collapsible Studio sidebar, which the test above covers.
+test('dashboard search expands on demand and phone navigation keeps five working destinations', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/')
   const search = page.getByRole('searchbox', { name: 'Search sites and creators', exact: true })
@@ -96,10 +96,12 @@ test('dashboard search expands on demand and phone navigation keeps three workin
 
   const navigation = page.getByRole('navigation', { name: 'Quick navigation', exact: true })
   await expect(navigation).toBeVisible()
-  await expect(navigation.getByRole('link')).toHaveCount(3)
+  await expect(navigation.getByRole('link')).toHaveCount(5)
   const destinations = [
     ['My sites', '/sites'],
+    ['Blocks', '/community'],
     ['Favorites', '/favorites'],
+    ['Profile', '/profile'],
     ['Explore', '/'],
   ]
   for (const [name, path] of destinations) {
@@ -109,8 +111,10 @@ test('dashboard search expands on demand and phone navigation keeps three workin
     await expect(page).toHaveURL(new URL(path, 'http://localhost:5173').href)
     await expect(navigation.getByRole('link', { name, exact: true })).toHaveAttribute('aria-current', 'page')
   }
-  await page.getByRole('button', { name: 'Account menu', exact: true }).click()
-  await expect(page.getByRole('link', { name: 'Profile', exact: true })).toBeVisible()
+  const accountMenuTrigger = page.getByRole('button', { name: 'Account menu', exact: true })
+  await accountMenuTrigger.click()
+  await expect(accountMenuTrigger).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByRole('button', { name: 'Log out', exact: true })).toBeVisible()
 })
 
 test('a community block can be found, previewed, reported and copied into an owned draft', async ({ page, request }) => {

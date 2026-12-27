@@ -9,8 +9,14 @@ Implementation: `frontend/src/ui/app-surface.css`, applied under
 `<html data-surface="app">` (set by `frontend/src/ui/surface.js`). The editor
 keeps the studio theme in `frontend/src/index.css` untouched.
 
-Direction chosen by the owner on 2026-09-26: a calm, technical production tool;
-the logo's indigo as the one brand colour; the editor left out of scope.
+Direction updated by the owner on 2026-12-27 (Studio integration): a calm,
+flat, technical production workspace built on Radix-inspired Slate neutrals,
+one Indigo primary action colour, and Jade status dots; collapsible left
+sidebar with the circular SiteBuilder logo at top-left (collapsing to
+icon-only), Pano-style sticky top bar, Masa-style split recent-projects
+inspector on desktop, Odak-style underline tabs and flat card grids, and a
+single-column mobile experience with a 5-tab bottom bar. The editor stays out
+of scope.
 
 ```
 Dial: ENERGY 1 / RHYTHM 2 / MOTION 1
@@ -42,16 +48,17 @@ One brand colour. Neutrals do the rest.
 
 | Token | Light | Dark | Why |
 |---|---|---|---|
-| `--studio-accent-fill` | `#2e2b6c` | `#5550d6` | The logo's indigo. The dark value is lifted so white text on it still passes (5.99:1). |
-| `--studio-accent-text` | `#2e2b6c` | `#aeabff` | Links and accent text; 11.68:1 and 9.42:1 on the page. |
-| `--studio-accent-soft` | `#ecebf6` | `#1b1a38` | Quiet backgrounds for accent-coloured controls. |
-| `--studio-shell` / `--studio-panel` | `#f5f6f8` | `#0b0b0e` | The page. Dark is lifted off `#000` so raised surfaces read by lightness. |
-| `--studio-panel-raised` | `#ffffff` | `#131317` | Cards, fields, dialogs. |
-| `--studio-control` / `-hover` | `#eceef2` / `#e3e6eb` | `#19191e` / `#222228` | Wells and hover. |
-| `--studio-border` / `-strong` | `#dde1e7` / `#c3c9d2` | `#2c2c33` / `#45454e` | Hairlines; strong for field edges. |
-| `--studio-text` | `#14151a` | `#f4f4f6` | |
-| `--studio-text-muted` | `#555b69` | `#a9abb3` | 6.29:1 and 8.09:1 on their surfaces. |
-| `--studio-text-faint` | `#5f6573` | `#93959d` | Still passes AA on hovered controls (4.67:1, 5.29:1). |
+| `--studio-accent-fill` | `#3358d4` | `#3e63dd` | Studio Indigo for the single primary CTA per screen, active tab underlines, and focus. |
+| `--studio-accent-text` | `#3a5bc7` | `#9eb1ff` | Links and active sidebar/nav accents with AA contrast. |
+| `--studio-accent-soft` | `#edf2fe` | `#182449` | Quiet tint for the selected sidebar item and selected project row. |
+| `--studio-shell` / `--studio-panel` | `#fcfcfd` / `#f9f9fb` | `#111113` / `#18191b` | Crisp light workspace canvas + subtle sidebar rail; dark lifted off `#000`. |
+| `--studio-panel-raised` | `#ffffff` | `#18191b` | Cards, fields, top bar, dialogs. |
+| `--studio-control` / `-hover` | `#f0f0f3` / `#e8e8ec` | `#212225` / `#272a2d` | Wells and hover surfaces. |
+| `--studio-border` / `-strong` | `#e8e8ec` / `#d9d9e0` | `#272a2d` / `#363a3f` | 1px hairlines; strong for field edges. |
+| `--studio-text` | `#1c2024` | `#edeef0` | Primary ink. |
+| `--studio-text-muted` | `#60646c` | `#b0b4ba` | Secondary text with AA contrast. |
+| `--studio-text-faint` | `#646872` | `#989da6` | Captions and metadata passing AA on light and dark surfaces. |
+| `--studio-success` | `#208368` | `#3dd68c` | Jade published indicator dot and completion accents. |
 
 Status colours (danger, success, warning, info) are semantic and come from
 the studio palette; they mark real state only.
@@ -139,21 +146,22 @@ has a proof column.
 :root[data-surface="app"] {
   --font-display: "Instrument Sans", "Inter", "Segoe UI", system-ui, sans-serif;
   --font-ui: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
-  --studio-accent-fill: #2e2b6c;
-  --studio-accent-fill-hover: #3b388a;
-  --studio-accent-text: #2e2b6c;
-  --studio-accent-soft: #ecebf6;
+  --studio-accent-fill: #3358d4;
+  --studio-accent-fill-hover: #2c4ec0;
+  --studio-accent-text: #3a5bc7;
+  --studio-accent-soft: #edf2fe;
   --studio-on-accent: #ffffff;
-  --studio-shell: #f5f6f8;
+  --studio-shell: #fcfcfd;
+  --studio-panel: #f9f9fb;
   --studio-panel-raised: #ffffff;
-  --studio-control: #eceef2;
-  --studio-border: #dde1e7;
-  --studio-border-strong: #c3c9d2;
-  --studio-text: #14151a;
-  --studio-text-muted: #555b69;
-  --studio-text-faint: #5f6573;
-  --studio-radius: 8px;
-  --studio-radius-lg: 12px;
-  --studio-radius-2xl: 16px;
+  --studio-control: #f0f0f3;
+  --studio-border: #e8e8ec;
+  --studio-border-strong: #d9d9e0;
+  --studio-text: #1c2024;
+  --studio-text-muted: #60646c;
+  --studio-text-faint: #646872;
+  --studio-radius: 7px;
+  --studio-radius-lg: 9px;
+  --studio-radius-2xl: 14px;
 }
 ```

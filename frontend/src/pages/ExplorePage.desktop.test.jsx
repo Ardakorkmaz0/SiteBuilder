@@ -138,7 +138,7 @@ describe('ExplorePage templates', () => {
     useAuthStore.setState({ user: { id: 300, username: 'guest-x7k2m4pq', is_guest: true }, token: 'guest-session' })
     vi.mocked(listSites).mockResolvedValue([1, 2, 3].map((id) => ({ id, title: `Site ${id}`, slug: `site-${id}`, updated_at: '2026-10-01T10:00:00Z' })))
     render(<LanguageProvider><MemoryRouter><ExplorePage /></MemoryRouter></LanguageProvider>)
-    await screen.findByText('Site 1')
+    await screen.findByRole('heading', { name: 'Site 1' })
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Create new site' })[0])
 
@@ -177,5 +177,22 @@ describe('ExplorePage spotlight on a desktop', () => {
     expect(links).toHaveLength(1)
     expect(links[0]).toHaveAccessibleName('View featured site: Explore site')
     expect(links[0]).toHaveAttribute('href', '/site/explore-site')
+  })
+})
+
+describe('ExplorePage Studio recent projects split inspector', () => {
+  it('switches the live inspector when another project is selected and toggles preview width', async () => {
+    vi.mocked(listSites).mockResolvedValue([
+      { id: 11, title: 'Studio Alpha', slug: 'studio-alpha', published: true, view_count: 24, favorite_count: 5, updated_at: '2026-10-02T10:00:00Z' },
+      { id: 12, title: 'Draft Beta', slug: 'draft-beta', published: false, view_count: 0, favorite_count: 0, updated_at: '2026-10-01T10:00:00Z' },
+    ])
+    render(<LanguageProvider><MemoryRouter><ExplorePage /></MemoryRouter></LanguageProvider>)
+    expect(await screen.findByRole('heading', { name: 'Studio Alpha' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Draft Beta/ }))
+    expect(screen.getByRole('heading', { name: 'Draft Beta' })).toBeInTheDocument()
+    const mobileBtn = screen.getByRole('button', { name: 'Mobile preview' })
+    expect(mobileBtn).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(mobileBtn)
+    expect(mobileBtn).toHaveAttribute('aria-pressed', 'true')
   })
 })

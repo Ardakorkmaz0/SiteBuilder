@@ -92,11 +92,11 @@ describe('DashboardHeader tabs', () => {
     expect(within(menu).getByRole('link', { name: 'My sites' })).toHaveAttribute('aria-current', 'page')
   })
 
-  it('keeps only Explore, My sites and Favorites in the phone bottom navigation', () => {
+  it('lists all primary destinations in the phone bottom navigation', () => {
     renderHeader('projects')
     const nav = screen.getByRole('navigation', { name: 'Quick navigation' })
-    expect(within(nav).getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
-      ['Explore', '/'], ['My sites', '/sites'], ['Favorites', '/favorites'],
+    expect(within(nav).getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
+      '/', '/sites', '/community', '/favorites', '/profile',
     ])
     expect(within(nav).getByRole('link', { name: 'My sites' })).toHaveAttribute('aria-current', 'page')
     expect(within(nav).getByRole('link', { name: 'Explore' })).not.toHaveAttribute('aria-current')
@@ -137,15 +137,17 @@ describe('the desktop header', () => {
     expect(trigger).toHaveFocus()
   })
 
-  it('closes the page menu on Esc and gives the keyboard back to its button', async () => {
+  it('collapses and expands the Studio left sidebar while keeping the logo link accessible', async () => {
     const user = userEvent.setup()
-    renderHeader()
-    const trigger = screen.getByRole('button', { name: 'Open menu' })
-    await user.click(trigger)
-    within(screen.getByRole('navigation', { name: 'Mobile navigation' })).getByRole('link', { name: 'Favorites' }).focus()
-    await user.keyboard('{Escape}')
-    expect(screen.queryByRole('navigation', { name: 'Mobile navigation' })).not.toBeInTheDocument()
-    expect(trigger).toHaveFocus()
+    renderHeader('explore')
+    const toggle = screen.getByRole('button', { name: 'Collapse sidebar' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    await user.click(toggle)
+    const expand = screen.getByRole('button', { name: 'Expand sidebar' })
+    expect(expand).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByRole('link', { name: 'Sitebuilder home' })).toHaveAttribute('href', '/')
+    await user.click(expand)
+    expect(screen.getByRole('button', { name: 'Collapse sidebar' })).toHaveAttribute('aria-expanded', 'true')
   })
 })
 

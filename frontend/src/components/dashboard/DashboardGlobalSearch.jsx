@@ -67,7 +67,9 @@ export default function DashboardGlobalSearch({ mobile = false, onNavigate, init
       const input = inputRef.current
       const searchIsVisible = Boolean(input?.getClientRects().length)
       const modalIsOpen = Boolean(document.querySelector('[role="dialog"][aria-modal="true"]'))
-      if (event.key === '/' && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !isTyping && searchIsVisible && !modalIsOpen) {
+      const isSlash = event.key === '/' && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !isTyping
+      const isCmdK = event.key.toLowerCase() === 'k' && (event.ctrlKey || event.metaKey) && !event.altKey
+      if ((isSlash || isCmdK) && searchIsVisible && !modalIsOpen) {
         event.preventDefault()
         input.focus()
         setFocused(true)

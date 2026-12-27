@@ -7,6 +7,7 @@ import { apiError } from '../utils/errors.js'
 import { useGoBack } from '../utils/useGoBack.js'
 import { useScrollRestore } from '../utils/useScrollRestore.js'
 import ExploreCard from '../components/dashboard/ExploreCard.jsx'
+import { BrandLogoMark } from '../components/dashboard/DashboardHeader.jsx'
 import WorkspaceLayout from '../components/dashboard/WorkspaceLayout.jsx'
 import DashboardEmptyState from '../components/dashboard/DashboardEmptyState.jsx'
 import '../ui/profile-design.css'
@@ -101,8 +102,8 @@ export default function PublicProfilePage() {
           <div className="dashboard-header-inner !max-w-[1120px]">
             <div className="flex min-w-0 items-center gap-2">
               <Link to="/" aria-label={t('Sitebuilder home')} className="dashboard-brand shrink-0">
-                <span className="brand-mark">S</span>
-                <span className="hidden text-sm font-bold tracking-tight text-[var(--studio-text)] sm:block">Sitebuilder</span>
+                <BrandLogoMark size={28} />
+                <span className="hidden text-sm font-bold tracking-tight text-[var(--studio-text)] sm:block">SiteBuilder</span>
               </Link>
               <span className="mx-1 hidden h-5 w-px bg-[var(--studio-border)] sm:block" aria-hidden />
               <button type="button" onClick={goBack} className="studio-btn min-h-9 px-2.5">
@@ -214,8 +215,8 @@ export default function PublicProfilePage() {
         <div className="dashboard-header-inner profile-public-header">
           <div className="flex min-w-0 items-center gap-2">
             <Link to="/" aria-label={t('Sitebuilder home')} className="dashboard-brand shrink-0">
-              <span className="brand-mark">S</span>
-              <span className="hidden text-sm font-bold tracking-tight text-[var(--studio-text)] sm:block">Sitebuilder</span>
+              <BrandLogoMark size={28} />
+              <span className="hidden text-sm font-bold tracking-tight text-[var(--studio-text)] sm:block">SiteBuilder</span>
             </Link>
             <span className="mx-1 hidden h-5 w-px bg-[var(--studio-border)] sm:block" aria-hidden />
             <button type="button" onClick={goBack} className="studio-btn min-h-9 px-2.5">

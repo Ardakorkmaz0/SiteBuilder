@@ -47,23 +47,24 @@ afterEach(() => {
 })
 
 describe('My sites on a desktop', () => {
-  it('shows the original page: chips over the grid, no view switch', async () => {
+  it('shows Studio underline status tabs and Card/List view switch over the projects', async () => {
     renderPage()
     const filters = await screen.findByRole('group', { name: 'Filter projects' })
     expect(within(filters).getByRole('button', { name: 'Drafts 1' })).toBeInTheDocument()
-    expect(screen.queryByRole('group', { name: 'View mode' })).toBeNull()
+    expect(screen.getByRole('group', { name: 'View mode' })).toBeInTheDocument()
     expect(screen.queryByRole('complementary')).toBeNull()
 
     fireEvent.click(within(filters).getByRole('button', { name: 'Drafts 1' }))
     expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Atelier'])
   })
 
-  // The list choice belongs to the compact page; a desktop keeps the grid.
-  it('keeps the original cards even when the list was chosen on a phone', async () => {
+  it('supports switching between Card view and List view on desktop', async () => {
     localStorage.setItem('pwb_sites_view', 'list')
     renderPage()
     const card = (await screen.findByRole('heading', { level: 3, name: 'Bakery' })).closest('article')
-    expect(card).not.toHaveClass('owner-site-card')
+    expect(card).toHaveClass('owner-site-card')
+    expect(card).toHaveClass('owner-site-card-list')
+    fireEvent.click(screen.getByRole('button', { name: 'Card view' }))
     expect(card).not.toHaveClass('owner-site-card-list')
   })
 

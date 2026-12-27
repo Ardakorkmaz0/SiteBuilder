@@ -9,6 +9,7 @@ import { useGoBack } from '../utils/useGoBack.js'
 import { useScrollRestore } from '../utils/useScrollRestore.js'
 import { useAuthStore } from '../store/authStore.js'
 import { CogIcon } from '../components/icons.jsx'
+import { BrandLogoMark } from '../components/dashboard/DashboardHeader.jsx'
 import LanguageSwitcher from '../components/LanguageSwitcher.jsx'
 import { useLanguage } from '../i18n/useLanguage.js'
 import { useDocumentTitle } from '../utils/useDocumentTitle.js'
@@ -80,7 +81,9 @@ export default function AdminPage() {
       <header className={`${compact ? 'dashboard-header dashboard-compact ' : ''}sticky top-0 z-10 border-b border-[var(--studio-border)] bg-[color-mix(in_srgb,var(--studio-panel-raised)_92%,transparent)] backdrop-blur`}>
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-y-2 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-2.5">
-            <Link to="/" title={t('Sitebuilder home')} aria-label={t('Sitebuilder home')} className="brand-mark">S</Link>
+            <Link to="/" title={t('Sitebuilder home')} aria-label={t('Sitebuilder home')} className="dashboard-brand shrink-0">
+              <BrandLogoMark size={28} />
+            </Link>
             <button type="button" onClick={goBack} className="text-sm font-medium text-[var(--studio-text-muted)] hover:text-[var(--studio-text)]">
               &larr; {t('Back')}
             </button>
