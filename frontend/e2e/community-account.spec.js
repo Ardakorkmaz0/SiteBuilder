@@ -28,7 +28,7 @@ test('profile edits, explore search, favorites and a site report reach the real 
     await expect(page.getByRole('heading', { name: displayName, exact: true })).toBeVisible()
 
     await page.getByRole('link', { name: 'Sitebuilder home', exact: true }).click()
-    await page.getByRole('link', { name: 'Explore', exact: true }).click()
+    await page.getByRole('navigation', { name: 'Navigation', exact: true }).getByRole('link', { name: 'Explore', exact: true }).click()
     await page.getByRole('button', { name: 'Portfolio', exact: true }).click()
     const card = cardFor(page, title)
     await expect(card).toBeVisible()
