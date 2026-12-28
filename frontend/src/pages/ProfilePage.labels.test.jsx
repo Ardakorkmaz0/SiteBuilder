@@ -3,7 +3,7 @@
 // form read as a row of unnamed text boxes.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import LanguageProvider from '../i18n/LanguageProvider.jsx'
 import UiThemeProvider from '../ui/UiThemeProvider.jsx'
 import ProfilePage from './ProfilePage.jsx'
@@ -30,7 +30,10 @@ beforeEach(() => {
 })
 
 async function openForm() {
-  fireEvent.click(await screen.findByRole('button', { name: 'Edit profile' }))
+  const edit = await screen.findByRole('button', { name: 'Edit profile' })
+  // It stays disabled until the profile has loaded; a click before that is lost.
+  await waitFor(() => expect(edit).toBeEnabled())
+  fireEvent.click(edit)
 }
 
 describe('the profile form', () => {
@@ -58,18 +61,22 @@ describe('the pinned projects in the sidebar', () => {
   it('appear when the profile is the first page opened', async () => {
     localStorage.setItem('pwb_pinned_projects', '[7]')
     localStorage.removeItem('pwb_pinned_project_summaries')
-    setDesktopViewport()
-    render(
-      <MemoryRouter>
-        <UiThemeProvider>
-          <LanguageProvider>
-            <ProfilePage />
-          </LanguageProvider>
-        </UiThemeProvider>
-      </MemoryRouter>,
-    )
-    const sidebar = await screen.findByRole('complementary', { name: 'Sidebar' })
-    expect(await within(sidebar).findByRole('link', { name: 'Portfolio' })).toBeInTheDocument()
+    const restore = setDesktopViewport()
+    try {
+      render(
+        <MemoryRouter>
+          <UiThemeProvider>
+            <LanguageProvider>
+              <ProfilePage />
+            </LanguageProvider>
+          </UiThemeProvider>
+        </MemoryRouter>,
+      )
+      const sidebar = await screen.findByRole('complementary', { name: 'Sidebar' })
+      expect(await within(sidebar).findByRole('link', { name: 'Portfolio' })).toBeInTheDocument()
+    } finally {
+      restore()
+    }
   })
 })
 
