@@ -7,14 +7,10 @@ import { useGoBack } from '../../utils/useGoBack.js'
 import { useMediaQuery } from '../../utils/useMediaQuery.js'
 import { PREVIEW_DEVICES } from '../../utils/previewDevices.js'
 import { schemaToSingleHtml } from '../../utils/schemaToFiles.js'
-import {
-  ArrowLeftIcon,
-  CodeIcon,
-  FlagIcon,
-  MoreHorizontalIcon,
-  SparklesIcon,
-} from '../icons.jsx'
 import LanguageSwitcher from '../LanguageSwitcher.jsx'
+import ReportDialog from '../dashboard/ReportDialog.jsx'
+import { dialogOrigin } from '../../utils/dialogOrigin.js'
+import StudioIcon from '../dashboard/StudioIcon.jsx'
 import { CodeColorsToggle, CodeText } from '../editor/CodeField.jsx'
 import { useLanguage } from '../../i18n/useLanguage.js'
 import { useGuestGate } from '../../utils/useGuestGate.jsx'
@@ -22,15 +18,7 @@ import { useEscapeToClose } from '../../ui/useEscapeToClose.js'
 
 // Below this the bar has no room for the two segments next to the page tabs,
 // so they move into the ⋯ menu — one copy of each either way.
-const NARROW_BAR_QUERY = '(max-width: 767.98px)'
-
-const REPORT_REASONS = [
-  ['spam', 'Spam or misleading'],
-  ['inappropriate', 'Inappropriate or offensive'],
-  ['copyright', 'Copyright or impersonation'],
-  ['malware', 'Malicious or phishing'],
-  ['other', 'Other'],
-]
+const NARROW_BAR_QUERY = '(max-width: 899.98px)'
 
 // The source (code) of a public site: its raw HTML when it has one, else the
 // HTML emitted from its component schema.
@@ -46,20 +34,14 @@ function sourceOf(site) {
   }
 }
 
-// The creator's avatar (their uploaded photo, or an initial fallback).
 // From here a row of tabs stops being the quick way to a page.
 const PAGES_FOR_MENU = 5
+const DEVICE_ICONS = { pc: 'desktop', tablet: 'tablet', mobile: 'phone' }
 
+// The creator's photo, or an initial.
 function CreatorAvatar({ url, name }) {
-  const letter = (name || '?').trim().charAt(0).toUpperCase()
-  if (url) {
-    return <img src={url} alt="" className="h-6 w-6 rounded-full object-cover" />
-  }
-  return (
-    <span className="grid h-6 w-6 place-items-center rounded-full bg-[#eef2ff] text-[11px] font-bold text-[#4f46e5]">
-      {letter}
-    </span>
-  )
+  if (url) return <img src={url} alt="" className="preview-owner-photo" />
+  return <span className="preview-owner-photo">{(name || '?').trim().charAt(0).toUpperCase()}</span>
 }
 
 // One studio segment — the same control the editor's canvas bar uses for its
@@ -72,6 +54,7 @@ function Segment({ label, options, value, onChange, className = '' }) {
           key={option.id}
           type="button"
           title={option.title}
+          aria-label={option.icon ? option.label : undefined}
           onClick={() => onChange(option.id)}
           aria-pressed={value === option.id}
           className={
@@ -80,7 +63,7 @@ function Segment({ label, options, value, onChange, className = '' }) {
               : 'studio-segment-btn'
           }
         >
-          {option.label}
+          {option.icon ? <StudioIcon name={option.icon} size={16} /> : option.label}
         </button>
       ))}
     </div>
@@ -106,14 +89,9 @@ export default function PublicToolbar({
   const [cloning, setCloning] = useState(false)
   const [cloneError, setCloneError] = useState('')
   const [copied, setCopied] = useState(false)
-  const [showReport, setShowReport] = useState(false)
-  useEscapeToClose(showReport, () => setShowReport(false))
+  const [reportOrigin, setReportOrigin] = useState(null)
+  const moreRef = useRef(null)
   useEscapeToClose(showCode, () => setShowCode(false))
-  const [reason, setReason] = useState('spam')
-  const [detail, setDetail] = useState('')
-  const [reporting, setReporting] = useState(false)
-  const [reported, setReported] = useState(false)
-  const [reportError, setReportError] = useState('')
   const [moreOpen, setMoreOpen] = useState(false)
   useEscapeToClose(moreOpen, () => setMoreOpen(false))
   const [pagesOpen, setPagesOpen] = useState(false)
@@ -156,23 +134,7 @@ export default function PublicToolbar({
     // A report is a claim about someone else's work: it comes from an account,
     // not from a made-up name.
     if (guestGate('report')) return
-    setReported(false)
-    setReportError('')
-    setShowReport(true)
-  }
-
-  async function onSubmitReport(e) {
-    e.preventDefault()
-    setReporting(true)
-    setReportError('')
-    try {
-      await reportSite(site.id, reason, detail.trim())
-      setReported(true)
-    } catch (err) {
-      setReportError(apiError(err, t('Could not submit the report.')))
-    } finally {
-      setReporting(false)
-    }
+    setReportOrigin(dialogOrigin(moreRef.current))
   }
 
   const code = showCode ? sourceOf(site) : ''
@@ -181,6 +143,7 @@ export default function PublicToolbar({
   const deviceOptions = PREVIEW_DEVICES.map(({ id, label }) => ({
     id,
     label: t(label),
+    icon: DEVICE_ICONS[id],
     title: t('See this site at {device} width', { device: t(label) }),
   }))
   const scriptOptions = [
@@ -220,13 +183,13 @@ export default function PublicToolbar({
                 to="/"
                 title={t('Sitebuilder home')}
                 aria-label={t('Sitebuilder home')}
-                className="brand-mark"
-                style={{ width: '2.15rem', height: '2.15rem' }}
+                className="preview-brand"
               >
-                S
+                <i className="preview-brand-mark" aria-hidden="true" />
+                <strong>SiteBuilder</strong>
               </Link>
               <button type="button" onClick={goBack} title={t('Go back')} className="preview-toolbar-icon-btn">
-                <ArrowLeftIcon size={16} />
+                <StudioIcon name="left" size={17} />
                 <span className="sr-only">{t('Back')}</span>
               </button>
               <div className="preview-site-meta">
@@ -250,7 +213,7 @@ export default function PublicToolbar({
                   aria-current={page.id === activePageId ? 'page' : undefined}
                   className={page.id === activePageId ? 'preview-page-tab preview-page-tab-active' : 'preview-page-tab'}
                 >
-                  {page.name}
+                  <span className="truncate">{page.name}</span>
                 </button>
               ))}
             </nav>
@@ -261,7 +224,7 @@ export default function PublicToolbar({
                 aria-expanded={pagesOpen}
                 className="preview-page-tab preview-page-all"
               >
-                {t('All pages ({count})', { count: pages.length })} <span aria-hidden="true">▾</span>
+                {t('All pages ({count})', { count: pages.length })} <StudioIcon name="down" size={14} />
               </button>
             )}
             {pagesOpen && (
@@ -288,14 +251,16 @@ export default function PublicToolbar({
             <div className="preview-topbar-actions">
               {!narrow && deviceSegment}
               {!narrow && scriptSegment}
-              <button
-                type="button"
-                onClick={() => setShowCode(true)}
-                title={t("View this site's source code")}
-                className="preview-toolbar-btn hidden sm:inline-flex"
-              >
-                <CodeIcon size={15} /> <span className="hidden lg:inline">{t('Code')}</span>
-              </button>
+              {!narrow && (
+                <button
+                  type="button"
+                  onClick={() => setShowCode(true)}
+                  title={t("View this site's source code")}
+                  className="preview-toolbar-btn"
+                >
+                  <StudioIcon name="code" size={16} /> <span>{t('Code')}</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onUse}
@@ -303,18 +268,18 @@ export default function PublicToolbar({
                 title={t('Copy this site into your account and edit it')}
                 className="preview-toolbar-primary"
               >
-                <SparklesIcon size={15} />
-                <span className="hidden sm:inline">{cloning ? t('Copying…') : t('Use this')}</span>
+                {cloning ? t('Copying…') : t('Use this')}
               </button>
               <div className="hidden xl:block"><LanguageSwitcher /></div>
               <button
+                ref={moreRef}
                 type="button"
                 onClick={() => setMoreOpen((open) => !open)}
                 aria-label={t('More actions')}
                 aria-expanded={moreOpen}
                 className="preview-toolbar-icon-btn"
               >
-                <MoreHorizontalIcon size={17} />
+                <StudioIcon name="dot" size={18} />
               </button>
             </div>
           </div>
@@ -330,13 +295,18 @@ export default function PublicToolbar({
                   {scriptSegment}
                 </div>
               )}
+              {narrow && (
+                <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); setShowCode(true) }} className="preview-menu-item">
+                  <StudioIcon name="code" size={16} /> {t("View this site's source code")}
+                </button>
+              )}
               <button
                 type="button"
                 role="menuitem"
                 onClick={() => { setMoreOpen(false); onOpenReport() }}
                 className="preview-menu-item text-[var(--studio-danger)]"
               >
-                <FlagIcon size={15} /> {t('Report this site')}
+                <StudioIcon name="flag" size={16} /> {t('Report this site')}
               </button>
               {site?.owner_id && ownerName && (
                 <Link to={`/u/${site.owner_id}`} role="menuitem" className="preview-menu-item" onClick={() => setMoreOpen(false)}>
@@ -361,7 +331,7 @@ export default function PublicToolbar({
             role="dialog"
             aria-modal="true"
             aria-labelledby="site-source-title"
-            className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl bg-[#1e1e1e] shadow-2xl"
+            className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-white/10 bg-[#1e1e1e] shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-white/10 px-4 py-2.5">
@@ -389,7 +359,7 @@ export default function PublicToolbar({
                   aria-label={t('Close')}
                   className="rounded-md px-2 py-1 text-sm text-gray-300 hover:bg-white/10"
                 >
-                  ×
+                  <StudioIcon name="x" size={16} />
                 </button>
               </div>
             </div>
@@ -400,74 +370,15 @@ export default function PublicToolbar({
         </div>
       )}
 
-      {showReport && (
-        <div
-          className="studio-theme-surface studio-overlay fixed inset-0 z-[140] flex items-center justify-center p-4"
-          onClick={() => setShowReport(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="report-site-title"
-            className="w-full max-w-md overflow-hidden rounded-xl bg-white shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-[#e5e7eb] px-5 py-3">
-              <h2 id="report-site-title" className="text-sm font-semibold text-[#111827]">{t('Report this site')}</h2>
-              <button
-                type="button"
-                onClick={() => setShowReport(false)}
-                aria-label={t('Close')}
-                className="rounded-md px-2 py-1 text-sm text-[var(--studio-text-muted)] hover:bg-[#f3f4f6]"
-              >
-                ×
-              </button>
-            </div>
-
-            {reported ? (
-              <div className="space-y-4 p-5">
-                <div className="rounded-lg border border-green-200 bg-green-50 px-3 py-3 text-sm text-green-800">
-                  {t('Thanks — our team will review this site.')}
-                </div>
-                <button autoFocus onClick={() => setShowReport(false)} className="ms-btn ms-btn-primary w-full py-2.5">
-                  {t('Done')}
-                </button>
-              </div>
-            ) : (
-              <form onSubmit={onSubmitReport} className="space-y-4 p-5">
-                {reportError && (
-                  <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-                    {reportError}
-                  </div>
-                )}
-                <label className="block">
-                  <span className="mb-1.5 block text-sm font-medium text-[#374151]">{t('Reason')}</span>
-                  {/* Focus comes here from the menu, so the dialog is where the keyboard is. */}
-                  <select autoFocus className="ms-input" value={reason} onChange={(e) => setReason(e.target.value)}>
-                    {REPORT_REASONS.map(([id, label]) => (
-                      <option key={id} value={id}>{t(label)}</option>
-                    ))}
-                  </select>
-                </label>
-                <label className="block">
-                  <span className="mb-1.5 block text-sm font-medium text-[#374151]">
-                    {t('Details')} <span className="font-normal text-[var(--studio-text-faint)]">{t('(optional)')}</span>
-                  </span>
-                  <textarea
-                    className="ms-input min-h-[80px] resize-y"
-                    maxLength={500}
-                    value={detail}
-                    onChange={(e) => setDetail(e.target.value)}
-                    placeholder={t('Anything that helps us review it faster.')}
-                  />
-                </label>
-                <button type="submit" disabled={reporting} className="ms-btn ms-btn-primary w-full py-2.5">
-                  {reporting ? t('Submitting…') : t('Submit report')}
-                </button>
-              </form>
-            )}
-          </div>
-        </div>
+      {reportOrigin && (
+        <ReportDialog
+          title={t('Report this site')}
+          about={site.title}
+          thanks={t('Thanks — our team will review this site.')}
+          origin={reportOrigin}
+          send={(reason, detail) => reportSite(site.id, reason, detail)}
+          onClose={() => setReportOrigin(null)}
+        />
       )}
     </>
   )

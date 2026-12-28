@@ -28,12 +28,12 @@ describe('reporting a block', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  it('moves the keyboard to Close once the report is in', async () => {
+  it('moves the keyboard to Done once the report is in', async () => {
     reportComponent.mockResolvedValue({})
     const user = userEvent.setup()
     renderDialog()
     await user.click(screen.getByRole('button', { name: /Submit|Send|Report/ }))
     expect(await screen.findByText('Thanks — a moderator will look at it.')).toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: 'Close' }).at(-1)).toHaveFocus()
+    expect(screen.getByRole('button', { name: 'Done' })).toHaveFocus()
   })
 })

@@ -1,204 +1,158 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { listFavorites, addFavorite, removeFavorite } from '../api/explore.js'
-import { cloneSite } from '../api/sites.js'
-import { apiError } from '../utils/errors.js'
-import { useGuestGate } from '../utils/useGuestGate.jsx'
-import { useScrollRestore } from '../utils/useScrollRestore.js'
-import DashboardHeader from '../components/dashboard/DashboardHeader.jsx'
-import DashboardSearch from '../components/dashboard/DashboardSearch.jsx'
+import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { listFavorites } from '../api/explore.js'
 import ExploreCard from '../components/dashboard/ExploreCard.jsx'
-import { StarIcon } from '../components/icons.jsx'
-import { useCompactDashboard } from '../utils/useCompactDashboard.js'
+import StudioShell from '../components/dashboard/StudioShell.jsx'
+import {
+  EmptyState, LoadFailed, LoadingCards, Notice, SearchField, SelectBox, Tabs,
+} from '../components/dashboard/studioParts.jsx'
 import { useLanguage } from '../i18n/useLanguage.js'
+import { apiError } from '../utils/errors.js'
+import { setFavoriteCount } from '../utils/favoriteCount.js'
+import { SITE_CATEGORIES } from '../utils/siteCategories.js'
+import { useCompactDashboard } from '../utils/useCompactDashboard.js'
 import { useDocumentTitle } from '../utils/useDocumentTitle.js'
-import '../ui/studio-pages.css'
+import { useFavoriteToggle } from '../utils/useFavoriteToggle.js'
+import { useGuestGate } from '../utils/useGuestGate.jsx'
+import { useRemix } from '../utils/useRemix.js'
+import { useScrollRestore } from '../utils/useScrollRestore.js'
+
+// The server sends the favourites newest first.
+const SORTS = [
+  ['recent', 'Recently added'],
+  ['views', 'Most viewed'],
+  ['favorites', 'Most favorited'],
+]
+const COMPARE = {
+  views: (a, b) => (b.view_count || 0) - (a.view_count || 0),
+  favorites: (a, b) => (b.favorite_count || 0) - (a.favorite_count || 0),
+}
 
 export default function FavoritesPage() {
   const { t } = useLanguage()
   useDocumentTitle(t('Favorites'))
+  const compact = useCompactDashboard()
   const [items, setItems] = useState(null)
   const [error, setError] = useState('')
   const [loadError, setLoadError] = useState('')
   const [loadAttempt, setLoadAttempt] = useState(0)
-  const [favoritingIds, setFavoritingIds] = useState(new Set())
-  const pendingFavorites = useRef(new Set())
-  const [searchQuery, setSearchQuery] = useState('')
-  const [remixingId, setRemixingId] = useState(null)
-  const navigate = useNavigate()
-  const compact = useCompactDashboard()
+  const [query, setQuery] = useState('')
+  const [category, setCategory] = useState('')
+  const [sort, setSort] = useState('recent')
+  const { gate: guestGate, dialog: guestDialog } = useGuestGate()
+  const actionHandlers = {
+    onStart: () => setError(''),
+    onFailed: (requestError) => setError(apiError(requestError)),
+  }
+  const { favoritingIds, toggleFavorite } = useFavoriteToggle({
+    ...actionHandlers,
+    onSaved: (change, site, next) => setItems((previous) => (previous || [])
+      .map(change)
+      .filter((item) => item.id !== site.id || next)),
+  })
+  const { remixingId, remix } = useRemix({ guestGate })
   useScrollRestore(items !== null)
-
-  const filteredItems = useMemo(() => {
-    const query = searchQuery.trim().toLocaleLowerCase()
-    if (!query) return items || []
-    return (items || []).filter((site) => [
-      site.title,
-      site.owner_display_name,
-      site.owner_username,
-      site.category,
-    ].some((value) => String(value || '').toLocaleLowerCase().includes(query)))
-  }, [items, searchQuery])
 
   useEffect(() => {
     let alive = true
     listFavorites()
-      .then((d) => alive && setItems(d))
-      .catch((e) => {
+      .then((sites) => {
         if (!alive) return
-        setLoadError(apiError(e))
+        setItems(sites)
+        setFavoriteCount(sites.length)
+      })
+      .catch((requestError) => {
+        if (!alive) return
+        setLoadError(apiError(requestError))
         setItems([])
       })
     return () => { alive = false }
   }, [loadAttempt])
 
-  async function onToggleFav(site) {
-    if (pendingFavorites.current.has(site.id)) return
-    pendingFavorites.current.add(site.id)
-    setFavoritingIds(new Set(pendingFavorites.current))
-    setError('')
-    const next = !site.is_favorited
-    try {
-      if (next) await addFavorite(site.id)
-      else await removeFavorite(site.id)
-      setItems((previous) => (previous || [])
-        .map((item) => item.id === site.id ? {
-          ...item,
-          is_favorited: next,
-          favorite_count: Math.max(0, (item.favorite_count || 0) + (next ? 1 : -1)),
-        } : item)
-        .filter((item) => !(item.id === site.id && !next)))
-    } catch (e) {
-      setError(apiError(e))
-    } finally {
-      pendingFavorites.current.delete(site.id)
-      setFavoritingIds(new Set(pendingFavorites.current))
-    }
-  }
+  const shown = useMemo(() => {
+    const wanted = query.trim().toLocaleLowerCase()
+    const found = (items || []).filter((site) => (!category || site.category === category) && (
+      !wanted || [site.title, site.owner_display_name, site.owner_username, site.category]
+        .some((value) => String(value || '').toLocaleLowerCase().includes(wanted))
+    ))
+    return COMPARE[sort] ? [...found].sort(COMPARE[sort]) : found
+  }, [category, items, query, sort])
 
-  const { gate: guestGate, dialog: guestDialog } = useGuestGate()
-
-  async function onRemix(site) {
-    if (remixingId) return
-    setRemixingId(site.id)
-    setError('')
-    try {
-      const copy = await cloneSite(site.slug)
-      navigate(`/editor/${copy.id}`)
-    } catch (e) {
-      setRemixingId(null)
-      if (e?.response?.data?.code === 'guest_forbidden' && guestGate('limit')) return
-      setError(apiError(e))
-    }
-  }
+  const categories = SITE_CATEGORIES.map(([id, label]) => [id, t(label)])
+  const search = <SearchField value={query} onChange={setQuery} label={t('Search favorites')} />
+  const sortBox = (
+    <SelectBox label={t('Sort projects')} value={sort} options={SORTS.map(([id, label]) => [id, t(label)])} onChange={setSort} />
+  )
 
   return (
-    <div className="dashboard-page">
-      <a href="#favorites-main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-[var(--studio-panel-raised)] focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-[var(--studio-accent-hover)] focus:shadow-lg">
-        {t('Skip to content')}
-      </a>
-      <DashboardHeader current="favorites" />
-
-      <main id="favorites-main" className={compact ? 'studio-mobile-main' : 'studio-main'}>
-        <section aria-labelledby="favorites-heading">
-          <div className={compact ? 'studio-mobile-head' : 'studio-page-head'}>
-            <div className="min-w-0">
-              <h1 id="favorites-heading">{t('Favorites')}</h1>
-              {!compact && <p>{t('Sites you starred on Explore.')}</p>}
-            </div>
-            {!compact && (
-              <DashboardSearch
-                value={searchQuery}
-                onChange={setSearchQuery}
-                label={t('Search favorites')}
-                placeholder={t('Search your favorites…')}
-                className="w-64"
-              />
-            )}
+    <>
+      <StudioShell current="favorites" id="favorites-main">
+        <section
+          className={compact ? 'st-phone-explore' : 'st-community st-desk-community st-bookmarks'}
+          aria-labelledby="favorites-heading"
+        >
+          <div className={compact ? 'st-phone-title' : 'st-section-title'}>
+            <h1 id="favorites-heading">{t('Favorites')}</h1>
           </div>
-
-          {compact && (
-            <div className="mb-4">
-              <DashboardSearch
-                value={searchQuery}
-                onChange={setSearchQuery}
-                label={t('Search favorites')}
-                placeholder={t('Search your favorites…')}
-                className="w-full"
-              />
+          {items?.length > 0 && (compact ? (
+            <>
+              <div className="st-phone-search">{search}</div>
+              <div className="st-phone-filters">
+                <SelectBox
+                  icon="filter"
+                  label={t('Site categories')}
+                  value={category}
+                  options={[['', t('All categories')], ...categories.slice(1)]}
+                  onChange={setCategory}
+                />
+                {sortBox}
+              </div>
+            </>
+          ) : (
+            <div className="st-tools">
+              <Tabs label={t('Site categories')} options={categories} value={category} onChange={setCategory} />
+              <div className="st-toolsright">{search}{sortBox}</div>
             </div>
-          )}
-
-          {error && (
-            <div role="alert" className="studio-status-danger mb-5 rounded-[var(--studio-radius)] border px-4 py-3 text-sm">
-              {error}
-            </div>
-          )}
+          ))}
+          {error && <Notice>{error}</Notice>}
 
           {loadError ? (
-            <div role="alert" className="dashboard-section-card p-8 text-center">
-              <p className="mb-4 text-sm text-[var(--studio-text-muted)]">{loadError}</p>
-              <button
-                type="button"
-                className="studio-btn studio-btn-secondary px-4"
-                onClick={() => {
-                  setLoadError('')
-                  setItems(null)
-                  setLoadAttempt((attempt) => attempt + 1)
-                }}
-              >
-                {t('Try again')}
-              </button>
-            </div>
-          ) : items === null ? (
-            <div role="status" className="studio-card-grid" aria-label={t('Loading…')}>
-              {[0, 1, 2].map((item) => (
-                <div key={item} className="dashboard-site-card">
-                  <div className="dashboard-site-card-media"><div className="h-44 rounded-[9px] bg-[var(--studio-control)]" /></div>
-                  <div className="dashboard-site-card-body">
-                    <div className="h-4 w-2/3 rounded bg-[var(--studio-control)]" />
-                    <div className="mt-3 h-3 w-1/2 rounded bg-[var(--studio-control)]" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : items.length === 0 ? (
-            <div className="dashboard-section-card border-dashed py-16 text-center">
-              <div className="mx-auto mb-3 grid place-items-center text-[var(--studio-text-faint)]"><StarIcon size={24} filled /></div>
-              <p className="font-medium text-[var(--studio-text)]">{t('No favorites yet')}</p>
-              <p className="mt-1 text-sm text-[var(--studio-text-muted)]">
-                {t('Star sites on Explore to keep them here.')}
-              </p>
-              <Link to="/explore" className="studio-btn studio-btn-secondary mt-5 min-h-9 px-4">
-                {t('Explore')}
-              </Link>
-            </div>
-          ) : filteredItems.length === 0 ? (
-            <div className="dashboard-section-card border-dashed py-16 text-center">
-              <div className="mx-auto mb-3 grid place-items-center text-[var(--studio-text-faint)]">
-                <StarIcon size={24} />
+            <LoadFailed
+              message={loadError}
+              onRetry={() => {
+                setLoadError('')
+                setItems(null)
+                setLoadAttempt((attempt) => attempt + 1)
+              }}
+            />
+          ) : items === null ? <LoadingCards />
+            : items.length === 0 ? (
+              <EmptyState icon="heart" title={t('No favorites yet')}>
+                <Link to="/explore" className="st-btn st-outline">{t('Go to Explore')}</Link>
+              </EmptyState>
+            ) : shown.length === 0 ? (
+              <EmptyState title={t('No favorites match your search.')}>
+                <button type="button" className="st-btn st-outline" onClick={() => { setQuery(''); setCategory('') }}>
+                  {t('Clear filters')}
+                </button>
+              </EmptyState>
+            ) : (
+              <div className="st-cards">
+                {shown.map((site) => (
+                  <ExploreCard
+                    key={site.id}
+                    site={site}
+                    onToggleFav={toggleFavorite}
+                    onRemix={remix}
+                    remixing={remixingId === site.id}
+                    favoriting={favoritingIds.has(site.id)}
+                  />
+                ))}
               </div>
-              <p className="font-medium text-[var(--studio-text)]">{t('No favorites match your search.')}</p>
-              <p className="mt-1 text-sm text-[var(--studio-text-muted)]">{t('Try a different site or creator name.')}</p>
-            </div>
-          ) : (
-            <div className="studio-card-grid">
-              {filteredItems.map((site) => (
-                <ExploreCard
-                  key={site.id}
-                  redesigned={compact}
-                  site={site}
-                  onToggleFav={onToggleFav}
-                  onRemix={onRemix}
-                  remixing={remixingId === site.id}
-                  favoriting={favoritingIds.has(site.id)}
-                />
-              ))}
-            </div>
-          )}
+            )}
         </section>
-      </main>
+      </StudioShell>
       {guestDialog}
-    </div>
+    </>
   )
 }

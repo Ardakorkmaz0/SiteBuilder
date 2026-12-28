@@ -43,9 +43,10 @@ describe('HomePage Studio recent projects', () => {
     }
   })
 
-  it('shows the latest project as a lead card on mobile and filters cleanly by status', async () => {
+  it('lists the projects on mobile and filters cleanly by status', async () => {
     render(<LanguageProvider><MemoryRouter><HomePage /></MemoryRouter></LanguageProvider>)
-    expect(await screen.findByRole('link', { name: 'Continue editing: Studio Alpha' })).toBeInTheDocument()
+    expect(await screen.findByRole('article', { name: 'Studio Alpha' })).toBeInTheDocument()
+    expect(screen.getByRole('article', { name: 'Draft Beta' })).toBeInTheDocument()
     fireEvent.change(screen.getByRole('combobox', { name: 'Filter by status' }), { target: { value: 'draft' } })
     expect(screen.queryByText('Studio Alpha')).not.toBeInTheDocument()
     expect(screen.getByText('Draft Beta')).toBeInTheDocument()

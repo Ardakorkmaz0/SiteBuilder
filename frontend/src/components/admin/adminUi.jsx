@@ -1,15 +1,16 @@
-// Shared pieces of the admin console. Everything here draws from the app
-// system (DESIGN.md): neutral surfaces, ink for "where you are", the accent only
-// on the primary action. Numbers come from the server as they are; nothing is
+// Shared pieces of the admin console, drawn like the rest of the dashboard
+// (ui/studio.css); what only the console has is in ui/admin.css. Numbers come from the server as they are; nothing is
 // rounded into a nicer story.
 import { useLanguage } from '../../i18n/useLanguage.js'
+import { SearchField as StudioSearchField, SelectBox } from '../dashboard/studioParts.jsx'
+import StudioAvatar from '../dashboard/StudioAvatar.jsx'
 import { formatDate, formatNumber, formatRelative, localeFor } from './adminData.js'
 
 export function SectionHeading({ title, description, children }) {
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
-        <h2 className="text-xl font-semibold text-[var(--studio-text)] sm:text-2xl">{title}</h2>
+        <h2 className="text-lg font-semibold text-[var(--studio-text)] sm:text-xl">{title}</h2>
         {description && <p className="mt-1 max-w-2xl text-sm text-[var(--studio-text-muted)]">{description}</p>}
       </div>
       {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
@@ -17,16 +18,10 @@ export function SectionHeading({ title, description, children }) {
   )
 }
 
-const CHIP_TONES = {
-  neutral: 'dashboard-status',
-  success: 'dashboard-status dashboard-status-live',
-  danger: 'studio-status-danger rounded-full border px-2 py-0.5 text-[11px] font-semibold',
-  warning: 'studio-status-warning rounded-full border px-2 py-0.5 text-[11px] font-semibold',
-  info: 'studio-status-info rounded-full border px-2 py-0.5 text-[11px] font-semibold',
-}
+const CHIP_TONES = ['neutral', 'success', 'danger', 'warning', 'info']
 
 export function Chip({ tone = 'neutral', children }) {
-  return <span className={`${CHIP_TONES[tone] || CHIP_TONES.neutral} inline-flex shrink-0 items-center whitespace-nowrap`}>{children}</span>
+  return <span className={`st-tag st-tag-${CHIP_TONES.includes(tone) ? tone : 'neutral'}`}>{children}</span>
 }
 
 export function AccountChips({ account }) {
@@ -56,30 +51,18 @@ export function SiteChips({ site }) {
 }
 
 export function Avatar({ url, name, size = 36 }) {
-  const letter = (name || '?').trim().charAt(0).toUpperCase()
-  if (url) return <img src={url} alt="" className="shrink-0 rounded-full object-cover" style={{ width: size, height: size }} />
-  return (
-    <span
-      aria-hidden="true"
-      className="grid shrink-0 place-items-center rounded-full bg-[var(--studio-control)] font-semibold text-[var(--studio-text-muted)]"
-      style={{ width: size, height: size, fontSize: size * 0.42 }}
-    >
-      {letter}
-    </span>
-  )
+  return <span className="st-admin-avatar" style={{ '--size': `${size}px` }}><StudioAvatar name={name} url={url} /></span>
 }
 
-// Plain figures on a rule, the same style the home page uses.
+// Plain figures, as in the row above My sites.
 export function Figures({ items, label }) {
   return (
-    <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3 lg:grid-cols-4" aria-label={label}>
+    <dl className="st-figures" aria-label={label}>
       {items.map(({ label: itemLabel, value, note }) => (
-        <div key={itemLabel} className="dashboard-figure">
-          <dt>
-            {itemLabel}
-            {note && <span className="block text-[11px] font-normal text-[var(--studio-text-faint)]">{note}</span>}
-          </dt>
+        <div key={itemLabel}>
+          <dt>{itemLabel}</dt>
           <dd>{value}</dd>
+          {note && <dd className="st-figure-note">{note}</dd>}
         </div>
       ))}
     </dl>
@@ -103,7 +86,7 @@ export function ErrorBox({ message, onRetry }) {
 
 export function Empty({ title, children }) {
   return (
-    <div className="dashboard-section-card border-dashed px-6 py-12 text-center">
+    <div className="st-panel-card border-dashed px-6 py-12 text-center">
       <p className="font-medium text-[var(--studio-text)]">{title}</p>
       {children && <div className="mt-1 text-sm text-[var(--studio-text-muted)]">{children}</div>}
     </div>
@@ -113,50 +96,25 @@ export function Empty({ title, children }) {
 export function FilterChips({ label, options, value, onChange }) {
   const { t } = useLanguage()
   return (
-    <div role="group" aria-label={label} className="flex max-w-full gap-1.5 overflow-x-auto">
+    <div role="group" aria-label={label} className="st-admin-filters">
       {options.map(([id, text]) => (
-        <button
-          key={id || 'all'}
-          type="button"
-          aria-pressed={value === id}
-          onClick={() => onChange(id)}
-          className={`shrink-0 whitespace-nowrap rounded-[var(--studio-radius)] border px-3 py-1.5 text-xs font-semibold transition-colors ${
-            value === id
-              ? 'border-[var(--studio-text)] bg-[var(--studio-text)] text-[var(--studio-panel-raised)]'
-              : 'border-[var(--studio-border)] bg-[var(--studio-panel-raised)] text-[var(--studio-text-muted)] hover:text-[var(--studio-text)]'
-          }`}
-        >
-          {t(text)}
-        </button>
+        <button key={id || 'all'} type="button" aria-pressed={value === id} onClick={() => onChange(id)}>{t(text)}</button>
       ))}
     </div>
   )
 }
 
 export function SearchField({ label, value, onChange, placeholder }) {
-  return (
-    <label className="block min-w-0 flex-1 sm:max-w-sm">
-      <span className="sr-only">{label}</span>
-      <input
-        type="search"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        placeholder={placeholder}
-        className="studio-input w-full px-3 py-2 text-sm"
-      />
-    </label>
-  )
+  return <StudioSearchField label={label} placeholder={placeholder} value={value} onChange={onChange} />
 }
 
 export function SortSelect({ label, value, options, onChange }) {
   const { t } = useLanguage()
   return (
-    <label className="flex items-center gap-2 text-sm text-[var(--studio-text-muted)]">
-      <span className="whitespace-nowrap">{label}</span>
-      <select value={value} onChange={(event) => onChange(event.target.value)} className="studio-input px-2 py-2 text-sm">
-        {options.map(([id, text]) => <option key={id} value={id}>{t(text)}</option>)}
-      </select>
-    </label>
+    <span className="st-admin-select">
+      <span aria-hidden="true">{label}</span>
+      <SelectBox label={label} value={value} options={options.map(([id, text]) => [id, t(text)])} onChange={onChange} />
+    </span>
   )
 }
 
@@ -190,8 +148,8 @@ export function DailyChart({ question, series, emptyNote }) {
   const day = (iso) => new Intl.DateTimeFormat(localeFor(language), { day: 'numeric', month: 'short' }).format(new Date(`${iso}T00:00:00`))
 
   return (
-    <figure className="dashboard-section-card m-0 p-5">
-      <figcaption className="flex flex-wrap items-baseline justify-between gap-2">
+    <figure className="st-panel-card p-5">
+      <figcaption className="flex flex-col gap-1">
         <span className="font-semibold text-[var(--studio-text)]">{question}</span>
         <span className="text-sm text-[var(--studio-text-muted)]">
           {t('Total {count}', { count: formatNumber(total, language) })}
@@ -232,7 +190,7 @@ export function BarList({ title, rows, emptyNote }) {
   const { language } = useLanguage()
   const peak = Math.max(0, ...rows.map((row) => row.value))
   return (
-    <section className="dashboard-section-card p-5">
+    <section className="st-panel-card p-5">
       <h3 className="font-semibold text-[var(--studio-text)]">{title}</h3>
       {rows.length === 0 || peak === 0 ? (
         <p className="mt-3 text-sm text-[var(--studio-text-muted)]">{emptyNote}</p>

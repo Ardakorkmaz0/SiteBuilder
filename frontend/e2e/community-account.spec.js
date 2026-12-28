@@ -11,6 +11,8 @@ test('profile edits, explore search, favorites and a site report reach the real 
   const site = await publishedSite(request, author, title)
   try {
     await page.goto('/profile')
+    const editProfile = page.getByRole('button', { name: 'Edit profile', exact: true })
+    await editProfile.click()
     const displayName = unique('Profile')
     await page.getByRole('textbox', { name: 'Display name', exact: true }).fill(displayName)
     await page.getByRole('textbox', { name: 'Headline', exact: true }).fill('Round six creator')
@@ -19,7 +21,9 @@ test('profile edits, explore search, favorites and a site report reach the real 
     const saved = reply(page, '/profile/', 'PATCH')
     await page.getByRole('button', { name: 'Save profile', exact: true }).click()
     expect((await saved).status()).toBe(200)
+    await expect(page.getByRole('dialog', { name: 'Edit profile', exact: true })).toHaveCount(0)
     await page.reload()
+    await editProfile.click()
     await expect(page.getByRole('textbox', { name: 'Display name', exact: true })).toHaveValue(displayName)
     await expect(page.getByRole('textbox', { name: 'Headline', exact: true })).toHaveValue('Round six creator')
     await expect(page.getByRole('textbox', { name: 'Bio', exact: true })).toHaveValue('A profile saved through the real account form.')
@@ -53,6 +57,7 @@ test('profile edits, explore search, favorites and a site report reach the real 
     await page.goto('/favorites')
     await expect(page.getByText('No favorites yet', { exact: true })).toBeVisible()
 
+    await page.getByRole('button', { name: 'Search', exact: true }).click()
     const search = page.getByRole('searchbox', { name: 'Search sites and creators', exact: true })
     await search.fill(title)
     await search.press('Enter')
@@ -79,10 +84,10 @@ test('profile edits, explore search, favorites and a site report reach the real 
   }
 })
 
-// Phones and tablets (below 1024px) get the compact dashboard: search behind
-// an icon and five destinations in the Studio bottom navigation bar. Desktops
+// Phones and small tablets (up to 920px) get the compact dashboard: search
+// behind an icon and five destinations in the bottom navigation bar. Desktops
 // use the collapsible Studio sidebar, which the test above covers.
-test('dashboard search expands on demand and phone navigation keeps five working destinations', async ({ page }) => {
+test('dashboard search opens on demand and phone navigation keeps five working destinations', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/')
   const search = page.getByRole('searchbox', { name: 'Search sites and creators', exact: true })
@@ -112,9 +117,8 @@ test('dashboard search expands on demand and phone navigation keeps five working
     await expect(page).toHaveURL(new URL(path, 'http://localhost:5173').href)
     await expect(navigation.getByRole('link', { name, exact: true })).toHaveAttribute('aria-current', 'page')
   }
-  const accountMenuTrigger = page.getByRole('button', { name: 'Account menu', exact: true })
-  await accountMenuTrigger.click()
-  await expect(accountMenuTrigger).toHaveAttribute('aria-expanded', 'true')
+  // The account's own actions are on the profile page there.
+  await navigation.getByRole('link', { name: 'Profile', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Log out', exact: true })).toBeVisible()
 })
 

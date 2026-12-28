@@ -63,6 +63,7 @@ let restoreViewport
 afterEach(() => restoreViewport())
 
 beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   restoreViewport = setDesktopViewport()
   vi.clearAllMocks()
   useAuthStore.setState({ user: { id: 1, username: 'me' } })

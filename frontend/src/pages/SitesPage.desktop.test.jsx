@@ -1,8 +1,6 @@
-// My sites from 1024px up: the desktop page, its filters a row of chips over
-// the grid, with the original project cards. Phones and tablets are covered
-// in SitesPage.test.jsx.
+// My sites from 921px up: the filters are a row of tabs with their counts.
+// Phones and tablets are covered in SitesPage.test.jsx.
 import { fireEvent, render, screen, within } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { listSites } from '../api/sites.js'
@@ -47,39 +45,14 @@ afterEach(() => {
 })
 
 describe('My sites on a desktop', () => {
-  it('shows Studio underline status tabs and Card/List view switch over the projects', async () => {
+  it('counts each status on its tab and shows only the chosen one', async () => {
     renderPage()
     const filters = await screen.findByRole('group', { name: 'Filter projects' })
     expect(within(filters).getByRole('button', { name: 'Drafts 1' })).toBeInTheDocument()
-    expect(screen.getByRole('group', { name: 'View mode' })).toBeInTheDocument()
-    expect(screen.queryByRole('complementary')).toBeNull()
+    expect(within(filters).getByRole('button', { name: 'All 2' })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(filters).getByRole('button', { name: 'Published 1' })).toBeInTheDocument()
 
     fireEvent.click(within(filters).getByRole('button', { name: 'Drafts 1' }))
     expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Atelier'])
-  })
-
-  it('supports switching between Card view and List view on desktop', async () => {
-    localStorage.setItem('pwb_sites_view', 'list')
-    renderPage()
-    const card = (await screen.findByRole('heading', { level: 3, name: 'Bakery' })).closest('article')
-    expect(card).toHaveClass('owner-site-card')
-    expect(card).toHaveClass('owner-site-card-list')
-    fireEvent.click(screen.getByRole('button', { name: 'Card view' }))
-    expect(card).not.toHaveClass('owner-site-card-list')
-  })
-
-  it('opens a card menu from the keyboard on its first action and returns on Esc', async () => {
-    const user = userEvent.setup()
-    renderPage()
-    const trigger = await screen.findByRole('button', { name: 'Project actions: Bakery' })
-    trigger.focus()
-    await user.keyboard('{ArrowDown}')
-    const menu = screen.getByRole('menu', { name: 'Project actions: Bakery' })
-    expect(within(menu).getByRole('menuitem', { name: 'Pin project' })).toHaveFocus()
-    await user.keyboard('{End}')
-    expect(within(menu).getByRole('menuitem', { name: 'Delete site' })).toHaveFocus()
-    await user.keyboard('{Escape}')
-    expect(screen.queryByRole('menu')).toBeNull()
-    expect(trigger).toHaveFocus()
   })
 })

@@ -54,6 +54,6 @@ describe('dark theme color contract', () => {
     const siteSurface = themeCss.match(/\n\.site-surface\s*\{([\s\S]*?)\n\}/)?.[1] || ''
     expect(siteSurface).toContain('color-scheme: light;')
     // The dark app's native select styling stays off the page's own selects.
-    expect(themeCss).toContain(':root[data-ui-theme="dark"] select:not(.site-surface *) {')
+    expect(themeCss).toContain(':root[data-ui-theme="dark"] select:not(.site-surface *, .st *) {')
   })
 })

@@ -83,7 +83,7 @@ export default function AdminBlocks() {
                       type="button"
                       disabled={busy === block.id} aria-describedby={`admin-block-${block.id}`}
                       onClick={() => act(block, 'purge')}
-                      className="studio-btn border-[color-mix(in_srgb,var(--studio-danger)_45%,var(--studio-border))] text-[var(--studio-danger)] hover:bg-[var(--studio-danger-soft)]"
+                      className="studio-btn st-admin-danger"
                     >
                       {t('Delete everywhere')}
                     </button>

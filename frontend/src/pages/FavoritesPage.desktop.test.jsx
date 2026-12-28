@@ -1,9 +1,9 @@
-// Favorites from 1024px up: the desktop page, each card with its own star.
+// Favorites from 921px up: the categories are tabs beside the search.
 // Phones and tablets are covered in FavoritesPage.test.jsx.
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { addFavorite, listFavorites, removeFavorite } from '../api/explore.js'
+import { listFavorites } from '../api/explore.js'
 import LanguageProvider from '../i18n/LanguageProvider.jsx'
 import FavoritesPage from './FavoritesPage.jsx'
 import { setDesktopViewport } from '../test/desktopViewport.js'
@@ -28,57 +28,24 @@ beforeEach(() => {
   restoreViewport = setDesktopViewport()
   localStorage.setItem('pwb_language', 'en')
   vi.mocked(listFavorites).mockReset().mockResolvedValue([site])
-  vi.mocked(addFavorite).mockReset()
-  vi.mocked(removeFavorite).mockReset()
 })
 
-describe('FavoritesPage request failures', () => {
-  it('stops loading after a failed initial request and allows a successful retry', async () => {
-    let resolveRetry
-    vi.mocked(listFavorites)
-      .mockRejectedValueOnce(new Error('Favorites unavailable'))
-      .mockImplementationOnce(() => new Promise((resolve) => { resolveRetry = resolve }))
+describe('FavoritesPage filters on a desktop', () => {
+  it('filters by category tab and by search, and sorts', async () => {
+    vi.mocked(listFavorites).mockResolvedValue([
+      { ...site, category: 'portfolio' },
+      { ...site, id: 8, slug: 'busy-shop', title: 'Busy shop', category: 'business', view_count: 90 },
+    ])
     renderFavorites()
-
-    expect(await screen.findByRole('alert')).toHaveTextContent('Favorites unavailable')
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
-    expect(screen.queryByText('No favorites yet')).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-    expect(screen.getByRole('status')).toHaveAttribute('aria-label', 'Loading…')
-    await act(async () => resolveRetry([site]))
-
-    expect(screen.getByRole('link', { name: 'Favorite site' })).toBeInTheDocument()
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
-    expect(listFavorites).toHaveBeenCalledTimes(2)
-  })
-
-  it('keeps a card and count after a failed removal, prevents overlapping saves, and allows retry', async () => {
-    let rejectRemoval
-    vi.mocked(removeFavorite).mockImplementationOnce(() => new Promise((_, reject) => { rejectRemoval = reject }))
-    renderFavorites()
-    const button = await screen.findByRole('button', { name: 'Unfavorite' })
-    fireEvent.click(button)
-    fireEvent.click(button)
-
-    expect(removeFavorite).toHaveBeenCalledTimes(1)
-    expect(removeFavorite).toHaveBeenCalledWith(7)
-    expect(button).toBeDisabled()
-    expect(button).toHaveAttribute('aria-busy', 'true')
-    expect(button).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('link', { name: 'Favorite site' })).toBeInTheDocument()
-    await act(async () => rejectRemoval(new Error('Save unavailable')))
-
-    expect(screen.getByRole('alert')).toHaveTextContent('Save unavailable')
-    expect(button).toBeEnabled()
-    expect(screen.getByTitle('Favorites')).toHaveTextContent('4')
-    expect(button).toHaveAttribute('aria-pressed', 'true')
-    vi.mocked(removeFavorite).mockResolvedValueOnce({})
-    fireEvent.click(button)
-    await waitFor(() => expect(screen.queryByRole('link', { name: 'Favorite site' })).not.toBeInTheDocument())
-    expect(screen.getByText('No favorites yet')).toBeInTheDocument()
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-    expect(removeFavorite).toHaveBeenCalledTimes(2)
-    expect(addFavorite).not.toHaveBeenCalled()
+    const titles = () => screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)
+    await screen.findByRole('link', { name: 'Favorite site' })
+    expect(titles()).toEqual(['Favorite site', 'Busy shop'])
+    fireEvent.change(screen.getByRole('combobox', { name: 'Sort projects' }), { target: { value: 'views' } })
+    expect(titles()).toEqual(['Busy shop', 'Favorite site'])
+    fireEvent.click(screen.getByRole('button', { name: 'Portfolio' }))
+    expect(titles()).toEqual(['Favorite site'])
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search favorites' }), { target: { value: 'busy' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    expect(titles()).toEqual(['Busy shop', 'Favorite site'])
   })
 })

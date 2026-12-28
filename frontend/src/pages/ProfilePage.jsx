@@ -1,34 +1,30 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, useLocation } from 'react-router-dom'
-import { getProfile, updateProfile, uploadAvatar } from '../api/profile.js'
 import { fetchMe } from '../api/auth.js'
+import { getProfile } from '../api/profile.js'
 import { listSites } from '../api/sites.js'
+import AppInfo from '../components/dashboard/AppInfo.jsx'
+import CreatorIdentity from '../components/dashboard/CreatorIdentity.jsx'
+import EditProfileDialog from '../components/dashboard/EditProfileDialog.jsx'
+import { OwnerSiteCard } from '../components/dashboard/OwnerSiteCard.jsx'
+import StudioAvatar from '../components/dashboard/StudioAvatar.jsx'
+import { dialogOrigin } from '../utils/dialogOrigin.js'
+import StudioIcon from '../components/dashboard/StudioIcon.jsx'
+import StudioShell from '../components/dashboard/StudioShell.jsx'
+import { Notice, StatsRow } from '../components/dashboard/studioParts.jsx'
+import { useLanguage } from '../i18n/useLanguage.js'
 import { useAuthStore } from '../store/authStore.js'
+import { nextTheme } from '../ui/nextTheme.js'
+import { useUiTheme } from '../ui/useUiTheme.js'
+import { syncPinnedSummaries } from '../utils/pinnedProjects.js'
+import { accountName } from '../utils/accountName.js'
 import { apiError } from '../utils/errors.js'
 import { orderSites } from '../utils/siteSort.js'
-import { useScrollRestore } from '../utils/useScrollRestore.js'
-import DashboardHeader, { DashboardAvatar } from '../components/dashboard/DashboardHeader.jsx'
-import SitePreview from '../components/dashboard/SitePreview.jsx'
-import '../ui/profile-design.css'
-import '../ui/studio-pages.css'
-import { useCompactDashboard } from '../utils/useCompactDashboard.js'
-import {
-  ArrowRightIcon,
-  CheckIcon,
-  GithubIcon,
-  GlobeIcon,
-  InstagramIcon,
-  LinkIcon,
-  MapPinIcon,
-  PlusIcon,
-  XSocialIcon,
-} from '../components/icons.jsx'
-import { profileLinks } from '../utils/profileLinks.js'
-import { useLanguage } from '../i18n/useLanguage.js'
 import { useDocumentTitle } from '../utils/useDocumentTitle.js'
-import { accountName } from '../utils/accountName.js'
-
-const LINK_ICONS = { website: LinkIcon, github: GithubIcon, twitter: XSocialIcon, instagram: InstagramIcon }
+import { useGuestGate } from '../utils/useGuestGate.jsx'
+import { useLogOut } from '../utils/useLogOut.js'
+import { useScrollRestore } from '../utils/useScrollRestore.js'
+import { useSiteActions } from '../utils/useSiteActions.jsx'
 
 // The sites used to live on this page, under #projects. An address kept from
 // then (a bookmark, an open tab's menu) still reaches them.
@@ -38,77 +34,95 @@ export default function ProfilePage() {
   return <Profile />
 }
 
+// The account's own controls. A phone has no other place for most of them.
+function PersonalActions({ user }) {
+  const { language, setLanguage, t } = useLanguage()
+  const { preference, setPreference } = useUiTheme()
+  const logOut = useLogOut()
+  const theme = nextTheme(preference)
+  return (
+    <div className="st-personal-actions">
+      <button type="button" className="st-account-link" onClick={() => setPreference(theme.id)}>
+        <StudioIcon name={theme.icon} size={17} />{t(theme.label)}
+      </button>
+      <button type="button" className="st-account-link" onClick={() => setLanguage(language === 'tr' ? 'en' : 'tr')}>
+        <StudioIcon name="globe" size={17} />{language === 'tr' ? 'English (EN)' : 'Türkçe (TR)'}
+      </button>
+      <AppInfo className="st-account-link" iconSize={17} />
+      {user?.is_guest && (
+        <Link to="/register" className="st-account-link"><StudioIcon name="plus" size={17} />{t('Create my account')}</Link>
+      )}
+      {user?.is_staff && (
+        <Link to="/admin" className="st-account-link"><StudioIcon name="shield" size={17} />{t('Admin')}</Link>
+      )}
+      <button type="button" className="st-account-link" onClick={logOut}>
+        <StudioIcon name="logout" size={17} />{t('Log out')}
+      </button>
+    </div>
+  )
+}
+
+function Checklist({ steps }) {
+  const { t } = useLanguage()
+  const done = steps.filter((step) => step.done).length
+  return (
+    <section className="st-checklist-box" aria-labelledby="launch-checklist-heading">
+      <div className="st-checklist-head">
+        <h3 id="launch-checklist-heading">{t('Make your workspace ready')}</h3>
+        <strong>{done}/{steps.length}</strong>
+      </div>
+      <div className="st-readiness-track"><span style={{ width: `${done / steps.length * 100}%` }} /></div>
+      <div className="st-checklist-items">
+        {steps.map((step) => (
+          <div key={step.label} className={step.done ? 'st-check-item st-done' : 'st-check-item'}>
+            <span className="st-check-dot" aria-hidden="true">{step.done && <StudioIcon name="check" size={11} />}</span>
+            <span>{t(step.label)}</span>
+          </div>
+        ))}
+      </div>
+    </section>
+  )
+}
+
 function Profile() {
   const { t } = useLanguage()
-  const compact = useCompactDashboard()
   useDocumentTitle(t('Profile'))
   const user = useAuthStore((state) => state.user)
   const setUser = useAuthStore((state) => state.setUser)
   const [profile, setProfile] = useState(null)
-  const [displayName, setDisplayName] = useState('')
-  const [bio, setBio] = useState('')
-  const [meta, setMeta] = useState({ headline: '', location: '', website: '', github: '', twitter: '', instagram: '' })
-  const setMetaField = (key) => (event) => {
-    setMeta((m) => ({ ...m, [key]: event.target.value }))
-    setLinkError((current) => (current?.field === key ? null : current))
-  }
-  const [linkError, setLinkError] = useState(null)
-  const linkFieldProps = (key) => ({
-    id: `profile-${key}`,
-    'aria-invalid': linkError?.field === key || undefined,
-    'aria-describedby': linkError?.field === key ? `profile-${key}-error` : undefined,
-  })
-  const linkErrorText = (key) => (linkError?.field === key
-    ? <p id={`profile-${key}-error`} className="mt-1 text-xs text-[var(--studio-danger)]">{linkError.message}</p>
-    : null)
-  const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
-  const [uploading, setUploading] = useState(false)
-  const [error, setError] = useState('')
-  const [saved, setSaved] = useState(false)
-  const fileRef = useRef(null)
-  const editSectionRef = useRef(null)
-
   const [sites, setSites] = useState([])
+  const [loading, setLoading] = useState(true)
   const [sitesLoading, setSitesLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
+  const [editing, setEditing] = useState(null)
+  const { gate: guestGate, dialog: guestDialog } = useGuestGate()
+  const {
+    actions, busyAction, pinnedIds, error, toast, dialogs: siteDialogs,
+  } = useSiteActions({ sites, setSites, guestGate })
 
   useEffect(() => {
+    let alive = true
+    const failed = (requestError) => { if (alive) setLoadError(apiError(requestError)) }
     getProfile()
-      .then((result) => {
-        setProfile(result)
-        setDisplayName(result.display_name || '')
-        setBio(result.bio || '')
-        setMeta({
-          headline: result.headline || '',
-          location: result.location || '',
-          website: result.website || '',
-          github: result.github || '',
-          twitter: result.twitter || '',
-          instagram: result.instagram || '',
-        })
-      })
-      .catch((requestError) => setError(apiError(requestError)))
-      .finally(() => setLoading(false))
+      .then((result) => { if (alive) setProfile(result) })
+      .catch(failed)
+      .finally(() => { if (alive) setLoading(false) })
     listSites()
-      .then(setSites)
-      .catch((requestError) => setError(apiError(requestError)))
-      .finally(() => setSitesLoading(false))
+      .then((list) => {
+        if (!alive) return
+        setSites(list)
+        syncPinnedSummaries(list)
+      })
+      .catch(failed)
+      .finally(() => { if (alive) setSitesLoading(false) })
+    return () => { alive = false }
   }, [])
 
-  const stats = useMemo(() => ({
-    total: sites.length,
-    published: sites.filter((site) => site.published).length,
-    views: sites.reduce((total, site) => total + (site.view_count || 0), 0),
-    favorites: sites.reduce((total, site) => total + (site.favorite_count || 0), 0),
-  }), [sites])
-  const publishedSites = useMemo(
-    () => orderSites(sites.filter((site) => site.published)).slice(0, 3),
-    [sites],
-  )
-
+  const published = useMemo(() => orderSites(sites.filter((site) => site.published)), [sites])
   useScrollRestore(!loading && !sitesLoading)
 
-  async function refreshHeader() {
+  async function onProfileChange(next) {
+    setProfile(next)
     try {
       setUser(await fetchMe())
     } catch {
@@ -116,322 +130,95 @@ function Profile() {
     }
   }
 
-  async function onSave(event) {
-    event.preventDefault()
-    setSaving(true)
-    setError('')
-    setLinkError(null)
-    setSaved(false)
-    try {
-      const result = await updateProfile({ display_name: displayName, bio, ...meta })
-      setProfile(result)
-      await refreshHeader()
-      setSaved(true)
-      setTimeout(() => setSaved(false), 1800)
-    } catch (requestError) {
-      const field = ['website', 'github', 'twitter', 'instagram'].find((key) => requestError?.response?.data?.[key])
-      if (field) {
-        setLinkError({ field, message: apiError(requestError) })
-        document.getElementById(`profile-${field}`)?.focus()
-      } else {
-        setError(apiError(requestError))
-      }
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  async function onAvatar(event) {
-    const file = event.target.files?.[0]
-    event.target.value = ''
-    if (!file) return
-    setUploading(true)
-    setError('')
-    try {
-      const result = await uploadAvatar(file)
-      setProfile(result)
-      await refreshHeader()
-    } catch (requestError) {
-      setError(apiError(requestError))
-    } finally {
-      setUploading(false)
-    }
-  }
-
-  function jumpToEdit() {
-    editSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    document.getElementById('profile-display-name')?.focus({ preventScroll: true })
-  }
-
-  const profileUser = {
-    ...user,
-    avatar_url: profile?.avatar_url || user?.avatar_url,
-    display_name: profile?.display_name || user?.display_name,
-    username: profile?.username || user?.username,
-  }
-  const profileName = accountName(profileUser, t, t('Creator'))
-  const launchSteps = [
-    { done: Boolean(profile?.display_name && profile?.bio), label: t('Complete your public profile') },
-    { done: sites.length > 0, label: t('Create your first project') },
-    { done: stats.published > 0, label: t('Publish a site') },
-    { done: stats.views > 0, label: t('Get your first visitor') },
+  const openEditor = (event) => setEditing({ origin: dialogOrigin(event.currentTarget) })
+  const username = profile?.username || user?.username
+  const name = accountName({
+    ...user, username, display_name: profile?.display_name || user?.display_name,
+  }, t, t('Creator'))
+  const avatarUrl = profile?.avatar_url || user?.avatar_url
+  const steps = [
+    { done: Boolean(profile?.display_name && profile?.bio), label: 'Complete your public profile' },
+    { done: sites.length > 0, label: 'Create your first project' },
+    { done: published.length > 0, label: 'Publish a site' },
+    { done: sites.some((site) => site.view_count > 0), label: 'Get your first visitor' },
   ]
-  const completedLaunchSteps = launchSteps.filter((step) => step.done).length
 
   return (
-    <div className="dashboard-page">
-      <a href="#profile-main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-[var(--studio-panel-raised)] focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-[var(--studio-accent-hover)] focus:shadow-lg">
-        {t('Skip to content')}
-      </a>
-      <DashboardHeader current="profile" />
-
-      <main id="profile-main" className={compact ? 'studio-mobile-main' : 'studio-main'}>
-        <div className={compact ? 'studio-mobile-head' : 'studio-page-head'}>
-          <h1>{t('Profile')}</h1>
-          <div className="studio-head-actions">
-            {user?.id && (
-              <Link to={`/u/${user.id}`} className="studio-btn studio-btn-secondary min-h-9 px-3.5">
-                <GlobeIcon size={15} /> {t('View public profile')}
-              </Link>
-            )}
-            <button type="button" onClick={jumpToEdit} className="studio-btn studio-btn-primary min-h-9 px-3.5">
-              {t('Edit profile')}
-            </button>
-          </div>
-        </div>
-
-        {error && (
-          <div role="alert" className="studio-status-danger mb-5 rounded-[var(--studio-radius)] border px-4 py-3 text-sm">
-            {error}
-          </div>
-        )}
-
-        {loading ? (
-          <div className="studio-profile-identity">
-            <div className="h-20 w-20 rounded-full bg-[var(--studio-control)]" />
-            <div className="mt-4 h-5 w-48 rounded bg-[var(--studio-control)]" />
-          </div>
-        ) : (
-          <section className="studio-profile-identity" aria-labelledby="profile-name">
-            <div className="flex min-w-0 flex-col gap-5 sm:flex-row sm:items-center">
-              <div className="relative w-fit shrink-0">
-                <DashboardAvatar user={profileUser} size={80} />
-                <input
-                  ref={fileRef}
-                  type="file"
-                  accept="image/png,image/jpeg,image/gif,image/webp,image/avif,image/svg+xml"
-                  onChange={onAvatar}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  onClick={() => fileRef.current?.click()}
-                  disabled={uploading}
-                  aria-label={profile?.avatar_url ? t('Change photo') : t('Upload photo')}
-                  title={profile?.avatar_url ? t('Change photo') : t('Upload photo')}
-                  className="absolute -bottom-1 -right-1 grid h-7 w-7 place-items-center rounded-full border border-[var(--studio-border-strong)] bg-[var(--studio-panel-raised)] text-[var(--studio-text)] shadow-sm hover:bg-[var(--studio-control-hover)]"
-                >
-                  {uploading ? <span className="text-xs">…</span> : <PlusIcon size={14} />}
-                </button>
-              </div>
-              <div className="min-w-0 flex-1">
-                <h2 id="profile-name" className="truncate text-2xl font-semibold tracking-[-0.025em] text-[var(--studio-text)]">{profileName}</h2>
-                {!user?.is_guest && (
-                  <p className="mt-0.5 text-sm text-[var(--studio-text-muted)]">@{profileUser.username}</p>
-                )}
-                {profile?.headline && (
-                  <p className="mt-2 text-sm font-semibold text-[var(--studio-text)]">{profile.headline}</p>
-                )}
-                <p className="mt-1 max-w-2xl text-sm leading-6 text-[var(--studio-text-muted)]">
-                  {profile?.bio || t('Add a short bio so visitors know who is behind your sites.')}
-                </p>
-                {(profile?.location || profileLinks(profile).length > 0) && (
-                  <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs font-medium text-[var(--studio-text-muted)]">
-                    {profile?.location && (
-                      <span className="flex items-center gap-1"><MapPinIcon size={13} /> {profile.location}</span>
-                    )}
-                    {profileLinks(profile).map(({ id, label, href }) => {
-                      const ChipIcon = LINK_ICONS[id] || LinkIcon
-                      return (
-                        <a
-                          key={id}
-                          href={href}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex max-w-48 items-center gap-1 hover:text-[var(--studio-accent-text)] hover:underline"
-                        >
-                          <ChipIcon size={13} /> <span className="truncate">{label}</span>
-                        </a>
-                      )
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
-          </section>
-        )}
-
-        <dl className="studio-stats-row" aria-label={t('Workspace')}>
-          {[
-            ['Sites', stats.total],
-            ['Published', stats.published],
-            ['Total views', stats.views],
-            ['Favorites', stats.favorites],
-          ].map(([label, value]) => (
-            <div key={label} className="studio-stat-cell">
-              <dt>{t(label)}</dt>
-              <dd>{Number(value).toLocaleString()}</dd>
-            </div>
-          ))}
-        </dl>
-
-        <section className="studio-checklist-card" aria-labelledby="launch-checklist-heading">
-          <div className="flex items-center justify-between gap-3">
-            <h2 id="launch-checklist-heading" className="text-sm font-semibold text-[var(--studio-text)]">{t('Make your workspace ready')}</h2>
-            <span className="text-xs font-semibold tabular-nums text-[var(--studio-text-muted)]">{completedLaunchSteps}/{launchSteps.length}</span>
-          </div>
-          <div className="mt-2.5 h-[3px] overflow-hidden rounded-full bg-[var(--studio-control)]">
-            <span className="block h-full rounded-full bg-[var(--studio-text-muted)]" style={{ width: `${completedLaunchSteps / launchSteps.length * 100}%` }} />
-          </div>
-          <div className="studio-checklist-grid">
-            {launchSteps.map((step) => (
-              <div key={step.label} className="flex items-center gap-2 text-xs">
-                <span className={`grid h-4 w-4 shrink-0 place-items-center rounded-full border ${step.done ? 'border-[var(--studio-border-strong)] text-[var(--studio-success)]' : 'border-[var(--studio-border)] text-[var(--studio-text-faint)]'}`}>
-                  {step.done && <CheckIcon size={10} />}
-                </span>
-                <span className={step.done ? 'text-[var(--studio-text-muted)] line-through' : 'font-medium text-[var(--studio-text)]'}>{step.label}</span>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        {publishedSites.length > 0 && (
-          <section className="mb-10" aria-labelledby="published-sites-heading">
-            <div className="mb-4 flex items-center justify-between gap-3">
-              <h2 id="published-sites-heading" className="text-lg font-semibold text-[var(--studio-text)]">{t('Published sites')}</h2>
-              <Link to="/sites" className="inline-flex items-center gap-1 text-xs font-medium text-[var(--studio-text-muted)] hover:text-[var(--studio-text)]">
-                {t('My sites')} <ArrowRightIcon size={13} />
-              </Link>
-            </div>
-            <div className="studio-card-grid">
-              {publishedSites.map((site) => (
-                <Link key={site.id} to={`/site/${site.slug}`} className="group block min-w-0">
-                  <div className="overflow-hidden rounded-[9px] border border-[var(--studio-border)] bg-[var(--studio-panel)] transition-colors group-hover:border-[var(--studio-border-strong)]">
-                    <SitePreview site={site} source="owner" height={200} framed={false} />
-                  </div>
-                  <p className="mt-2.5 truncate text-sm font-semibold text-[var(--studio-text)]">{site.title}</p>
+    <>
+      <StudioShell current="profile" id="profile-main">
+        <section className="st-personal" aria-labelledby="profile-heading">
+          <div className="st-profile-title">
+            <h1 id="profile-heading">{t('My profile')}</h1>
+            <div className="st-row">
+              {user?.id && (
+                <Link to={`/u/${user.id}`} className="st-btn st-outline">
+                  <StudioIcon name="globe" size={15} />{t('View public profile')}
                 </Link>
+              )}
+              <button type="button" className="st-btn st-primary" disabled={!profile} aria-haspopup="dialog" onClick={openEditor}>
+                {t('Edit profile')}
+              </button>
+            </div>
+          </div>
+          {(error || loadError) && <Notice>{error || loadError}</Notice>}
+
+          <div className="st-identity" aria-busy={loading}>
+            <button
+              type="button"
+              className="st-portrait"
+              aria-label={avatarUrl ? t('Change photo') : t('Upload photo')}
+              title={avatarUrl ? t('Change photo') : t('Upload photo')}
+              aria-haspopup="dialog"
+              disabled={!profile}
+              onClick={openEditor}
+            >
+              <StudioAvatar name={name} url={avatarUrl} />
+              <i><StudioIcon name="camera" size={15} /></i>
+            </button>
+            <CreatorIdentity
+              profile={profile}
+              name={name}
+              handle={user?.is_guest ? '' : username}
+              bio={loading ? '' : profile?.bio || t('Add a short bio so visitors know who is behind your sites.')}
+            />
+            <PersonalActions user={user} />
+          </div>
+
+          <StatsRow sites={sites} loading={sitesLoading} />
+          <Checklist steps={steps} />
+
+          <div className="st-published-heading">
+            <h2>{t('Published sites')}</h2>
+            <Link to="/sites" className="st-textbtn">{t('My sites')} <StudioIcon name="arrow" size={15} /></Link>
+          </div>
+          {published.length > 0 ? (
+            <div className="st-cards">
+              {published.map((site) => (
+                <OwnerSiteCard
+                  key={site.id}
+                  site={site}
+                  isPinned={pinnedIds.has(site.id)}
+                  busyAction={busyAction}
+                  actions={actions}
+                />
               ))}
             </div>
-          </section>
-        )}
-
-        <section ref={editSectionRef} className="dashboard-section-card p-5 sm:p-6" aria-labelledby="profile-details-heading">
-          <h2 id="profile-details-heading" className="text-lg font-semibold text-[var(--studio-text)]">{t('Profile details')}</h2>
-          <p className="mt-1 text-xs leading-5 text-[var(--studio-text-muted)]">{t('Update the name and bio shown across Sitebuilder.')}</p>
-
-          {!loading && (
-            <form onSubmit={onSave} className="mt-5 space-y-4">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="profile-display-name" className="mb-1.5 block text-xs font-semibold text-[var(--studio-text-muted)]">{t('Display name')}</label>
-                  <input
-                    className="studio-input w-full px-3 py-2 text-sm"
-                    id="profile-display-name"
-                    placeholder={user?.is_guest ? t('Your name') : profile?.username}
-                    value={displayName}
-                    maxLength={80}
-                    onChange={(event) => setDisplayName(event.target.value)}
-                  />
-                </div>
-                <div>
-                  <label htmlFor="profile-headline" className="mb-1.5 block text-xs font-semibold text-[var(--studio-text-muted)]">{t('Headline')}</label>
-                  <input
-                    className="studio-input w-full px-3 py-2 text-sm"
-                    id="profile-headline"
-                    placeholder={t('e.g. Product designer')}
-                    value={meta.headline}
-                    maxLength={80}
-                    onChange={setMetaField('headline')}
-                  />
-                </div>
-              </div>
-              <div>
-                <div className="mb-1.5 flex items-center justify-between gap-2">
-                  <label htmlFor="profile-bio" className="text-xs font-semibold text-[var(--studio-text-muted)]">{t('Bio')}</label>
-                  <span className="text-[10px] text-[var(--studio-text-faint)]">{bio.length}/300</span>
-                </div>
-                <textarea
-                  className="studio-input min-h-24 w-full resize-y px-3 py-2 text-sm"
-                  maxLength={300}
-                  id="profile-bio"
-                  placeholder={t('A line or two about you…')}
-                  value={bio}
-                  onChange={(event) => setBio(event.target.value)}
-                />
-              </div>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="profile-location" className="mb-1.5 block text-xs font-semibold text-[var(--studio-text-muted)]">{t('Location')}</label>
-                  <input
-                    className="studio-input w-full px-3 py-2 text-sm"
-                    id="profile-location"
-                    placeholder={t('e.g. Istanbul')}
-                    value={meta.location}
-                    maxLength={80}
-                    onChange={setMetaField('location')}
-                  />
-                </div>
-                <div>
-                  <label htmlFor="profile-website" className="mb-1.5 block text-xs font-semibold text-[var(--studio-text-muted)]">{t('Website')}</label>
-                  <input
-                    className="studio-input w-full px-3 py-2 text-sm"
-                    {...linkFieldProps('website')}
-                    placeholder={t('yoursite.com')}
-                    value={meta.website}
-                    maxLength={200}
-                    onChange={setMetaField('website')}
-                  />
-                  {linkErrorText('website')}
-                </div>
-              </div>
-              <div>
-                <p className="mb-1.5 text-xs font-semibold text-[var(--studio-text-muted)]">{t('Social links')}</p>
-                <p className="mb-2 text-[11px] leading-4 text-[var(--studio-text-faint)]">{t('A handle (@you) or a full link: both work.')}</p>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                  {[
-                    ['github', GithubIcon, 'GitHub'],
-                    ['twitter', XSocialIcon, 'X (Twitter)'],
-                    ['instagram', InstagramIcon, 'Instagram'],
-                  ].map(([key, SocialIcon, label]) => (
-                    <div key={key}>
-                      <div className="relative">
-                        <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--studio-text-faint)]"><SocialIcon size={14} /></span>
-                        <input
-                          className="studio-input w-full py-2 pl-9 pr-3 text-sm"
-                          {...linkFieldProps(key)}
-                          placeholder={label}
-                          aria-label={label}
-                          value={meta[key]}
-                          maxLength={100}
-                          onChange={setMetaField(key)}
-                        />
-                      </div>
-                      {linkErrorText(key)}
-                    </div>
-                  ))}
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <button type="submit" disabled={saving} className="studio-btn studio-btn-primary min-h-9 px-4">
-                  {saving ? t('Saving…') : t('Save profile')}
-                </button>
-                {saved && <span role="status" className="flex items-center gap-1 text-xs font-semibold text-[var(--studio-success)]"><CheckIcon size={14} /> {t('Saved')}</span>}
-              </div>
-            </form>
-          )}
+          ) : !sitesLoading && <p className="st-no-sites">{t('No published sites yet')}</p>}
         </section>
-      </main>
-    </div>
+      </StudioShell>
+      {editing && (
+        <EditProfileDialog
+          profile={profile}
+          name={name}
+          namePlaceholder={user?.is_guest ? t('Your name') : username}
+          origin={editing.origin}
+          onChange={onProfileChange}
+          onSaved={() => { setEditing(null); toast(t('Profile saved')) }}
+          onClose={() => setEditing(null)}
+        />
+      )}
+      {guestDialog}
+      {siteDialogs}
+    </>
   )
 }

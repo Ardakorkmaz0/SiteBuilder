@@ -5,18 +5,17 @@
 // tablet and a phone width, so a block that falls apart narrow says so here
 // rather than after it is already on your site.
 //
-// Its own chrome rather than the editor's SpotlightShell — that shell carries
-// an "in development" badge and a properties rail, neither of which belongs on
-// a decision about whether to take something. What is shared is what should
-// be: the widths and the stacking order.
+// It is the dashboard's preview dialog rather than the editor's
+// SpotlightShell: that shell carries a properties rail, which has no place in
+// a decision about whether to take something. The widths are shared.
 
 import { useState } from 'react'
 import { useLanguage } from '../../i18n/useLanguage.js'
-import { useEscapeToClose } from '../../ui/useEscapeToClose.js'
-import { useInitialDialogFocus } from '../../ui/useInitialDialogFocus.js'
 import { sharedBlockHtml } from '../../utils/componentExport.js'
 import { STATIC_HTML_SANDBOX } from '../../utils/htmlRuntime.js'
-import { SPOTLIGHT_WIDTHS, SPOTLIGHT_Z } from '../editor/spotlight.js'
+import StudioDialog from '../dashboard/StudioDialog.jsx'
+import StudioIcon from '../dashboard/StudioIcon.jsx'
+import { SPOTLIGHT_WIDTHS } from '../editor/spotlight.js'
 
 function previewDocument(component) {
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0}body{padding:16px;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}</style></head><body>${
@@ -24,117 +23,66 @@ function previewDocument(component) {
   }</body></html>`
 }
 
-export default function ComponentPreviewDialog({ component, onClose, onUse, onReport, mine }) {
+export default function ComponentPreviewDialog({ component, origin, onClose, onUse, onReport, mine }) {
   const { t } = useLanguage()
   const [width, setWidth] = useState('desktop')
-
-  // On the shared Esc stack: with "Use" or "Report" open on top, one Esc
-  // used to close both, since this listener ran first.
-  useEscapeToClose(!!component, () => onClose?.())
-  const dialogRef = useInitialDialogFocus(!!component)
 
   if (!component) return null
 
   const previewWidth = SPOTLIGHT_WIDTHS.find(([id]) => id === width)?.[1] || 1100
 
   return (
-    <div
-      ref={dialogRef}
-      tabIndex={-1}
-      className="studio-theme-surface fixed inset-0 flex outline-none"
-      style={{ zIndex: SPOTLIGHT_Z }}
-      role="dialog"
-      aria-modal="true"
-      aria-label={t('Preview block')}
-    >
-      <button
-        type="button"
-        aria-label={t('Close')}
-        onClick={onClose}
-        className="absolute inset-0 cursor-default border-0 bg-[color-mix(in_srgb,var(--studio-shell)_72%,transparent)] backdrop-blur-md"
-      />
-
-      <div className="relative z-10 flex min-w-0 flex-1 flex-col p-4 lg:p-6">
-        <div className="mb-3 flex shrink-0 flex-wrap items-center gap-2">
-          <span className="min-w-0 truncate text-sm font-semibold text-[var(--studio-text)]">{component.title}</span>
-          <div className="ms-auto flex shrink-0 items-center rounded-lg border border-[var(--studio-border)] bg-[var(--studio-control)] p-0.5">
-            {SPOTLIGHT_WIDTHS.map(([id, px, label]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setWidth(id)}
-                aria-pressed={width === id}
-                title={`${t(label)} · ${px}px`}
-                className={
-                  width === id
-                    ? 'rounded-md bg-[var(--studio-accent)] px-3 py-1 text-xs font-semibold text-white'
-                    : 'rounded-md px-3 py-1 text-xs font-medium text-[var(--studio-text-muted)] hover:text-[var(--studio-text)]'
-                }
-              >
-                {t(label)}
-              </button>
-            ))}
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={t('Close')}
-            className="studio-icon-btn h-8 w-8 shrink-0 border border-[var(--studio-border)] bg-[var(--studio-control)]"
-          >
-            ×
-          </button>
+    <StudioDialog kind="preview" title={component.title} label={t('Preview block')} origin={origin} onClose={() => onClose?.()}>
+      <div className="st-row st-previewbar">
+        <div className="st-by">
+          <span>{component.author_display_name || component.author_username || t('Unknown')}</span>
+          <i aria-hidden="true" />
+          <span>{t('{count} uses', { count: component.use_count })}</span>
         </div>
-
-        <div className="min-h-0 flex-1 overflow-auto rounded-2xl border border-[var(--studio-border-strong)] bg-[var(--studio-panel)] p-4 shadow-[var(--studio-shadow-menu)]">
-          {/* The frame is the width being checked — the block reflows inside it
-              exactly as it would inside a page that narrow. */}
-          <iframe
-            title={t('Preview block')}
-            srcDoc={previewDocument(component)}
-            sandbox={STATIC_HTML_SANDBOX}
-            className="mx-auto block h-[70vh] max-w-full rounded-lg border border-[var(--studio-border)] bg-white"
-            style={{ width: previewWidth }}
-          />
-          <p className="mt-3 text-center text-[11px] text-[var(--studio-text-faint)]">
-            {t('Rendered at {width}px with the styles that travel with it.', { width: previewWidth })}
-          </p>
+        <span className="st-spacer" />
+        <div className="st-scope-switch" role="group" aria-label={t('Preview width')}>
+          {SPOTLIGHT_WIDTHS.map(([id, px, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setWidth(id)}
+              aria-pressed={width === id}
+              title={`${t(label)} · ${px}px`}
+              className={width === id ? 'st-on' : undefined}
+            >
+              {t(label)}
+            </button>
+          ))}
         </div>
       </div>
-
-      <aside className="relative z-10 hidden w-[320px] shrink-0 flex-col border-s border-[var(--studio-border)] bg-[var(--studio-panel)] p-5 lg:flex">
-        <h2 className="text-base font-semibold text-[var(--studio-text)]">{component.title}</h2>
-        <p className="mt-1 text-xs text-[var(--studio-text-muted)]">
-          {component.author_display_name || component.author_username || t('Unknown')}
-        </p>
-        {component.description && (
-          <p className="mt-3 text-sm leading-relaxed text-[var(--studio-text-muted)]">{component.description}</p>
-        )}
-        <p className="mt-3 text-xs text-[var(--studio-text-faint)]">
-          {t('{count} uses', { count: component.use_count })}
-        </p>
-        <p className="mt-4 rounded-lg border border-[var(--studio-border)] bg-[var(--studio-panel-raised)] px-3 py-2 text-[11px] leading-relaxed text-[var(--studio-text-muted)]">
-          {t('A copy is added below whatever is already on the page. It is yours to edit — later changes by the author do not reach it.')}
-        </p>
-
-        <div className="mt-auto flex flex-wrap gap-2 pt-5">
-          <button
-            type="button"
-            onClick={() => onUse?.(component)}
-            className="studio-btn studio-btn-accent flex-1 px-4 py-2 text-sm"
-          >
-            {t('Use this')}
-          </button>
+      {/* The frame is the width being checked — the block reflows inside it
+          exactly as it would inside a page that narrow. */}
+      <div className="st-block-stage">
+        <iframe
+          title={t('Preview block')}
+          srcDoc={previewDocument(component)}
+          sandbox={STATIC_HTML_SANDBOX}
+          style={{ width: previewWidth }}
+        />
+      </div>
+      <p className="st-block-note">
+        {t('Rendered at {width}px with the styles that travel with it.', { width: previewWidth })}
+        {' '}
+        {t('A copy is added below whatever is already on the page. It is yours to edit — later changes by the author do not reach it.')}
+      </p>
+      <div className="st-previewend">
+        <p>{component.description}</p>
+        <div className="st-row">
           {!mine && (
-            <button
-              type="button"
-              onClick={() => onReport?.(component)}
-              className="studio-btn studio-btn-secondary px-3 py-2 text-sm"
-            >
-              {t('Report this block')}
+            <button type="button" onClick={() => onReport?.(component)} className="st-btn st-outline">
+              <StudioIcon name="flag" size={16} />{t('Report this block')}
             </button>
           )}
+          <button type="button" onClick={() => onUse?.(component)} className="st-btn st-primary">
+            <StudioIcon name="plus" size={17} />{t('Use this')}
+          </button>
         </div>
-      </aside>
-    </div>
+      </div>
+    </StudioDialog>
   )
 }

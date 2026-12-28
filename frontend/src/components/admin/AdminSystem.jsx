@@ -42,7 +42,7 @@ export default function AdminSystem() {
         </p>
       )}
       <div className="grid gap-6 lg:grid-cols-2">
-        <section className="dashboard-section-card p-5">
+        <section className="st-panel-card p-5">
           <h3 className="mb-4 font-semibold text-[var(--studio-text)]">{t('Health')}</h3>
           <Facts items={[
             [t('Database'), <span key="db" className="inline-flex items-center gap-2">{data.database.engine} <Health ok={data.database.ok} good={t('Answering')} bad={t('Not answering')} /></span>],
@@ -52,7 +52,7 @@ export default function AdminSystem() {
             [t('Time zone'), data.timezone],
           ]} />
         </section>
-        <section className="dashboard-section-card p-5">
+        <section className="st-panel-card p-5">
           <h3 className="mb-4 font-semibold text-[var(--studio-text)]">{t('Features')}</h3>
           <Facts items={[
             [t('Email (password reset)'), on(data.features.email)],
@@ -61,7 +61,7 @@ export default function AdminSystem() {
             [t('App address'), data.frontend_url || t('Not set')],
           ]} />
         </section>
-        <section className="dashboard-section-card p-5">
+        <section className="st-panel-card p-5">
           <h3 className="mb-4 font-semibold text-[var(--studio-text)]">{t('Versions')}</h3>
           <Facts items={[
             ['Python', data.versions.python],
@@ -70,7 +70,7 @@ export default function AdminSystem() {
             [t('Latest migration'), data.latest_migration ? `${data.latest_migration.name} (${formatDate(data.latest_migration.applied, language)})` : t('None')],
           ]} />
         </section>
-        <section className="dashboard-section-card p-5">
+        <section className="st-panel-card p-5">
           <h3 className="mb-4 font-semibold text-[var(--studio-text)]">{t('Stored records')}</h3>
           <Facts items={[
             ...RECORD_LABELS.map(([key, label]) => [t(label), formatNumber(data.records[key], language)]),

@@ -1,17 +1,21 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { searchDashboard } from '../../api/search.js'
-import { SearchIcon } from '../icons.jsx'
 import { useLanguage } from '../../i18n/useLanguage.js'
-import SearchPeople from './SearchPeople.jsx'
+import { categoryLabel } from '../../utils/siteCategories.js'
 import SitePreview from './SitePreview.jsx'
+import StudioAvatar from './StudioAvatar.jsx'
+import StudioIcon from './StudioIcon.jsx'
 
-// How many matching sites ride along under the people row. Each one renders a
-// live thumbnail, so the list stays short on purpose.
+// How many matches of each kind are listed. Each site renders a live
+// thumbnail, so the lists stay short on purpose.
+const SUGGESTED_PEOPLE = 4
 const SUGGESTED_SITES = 3
 
+// Search with suggestions as you type. On the results page they drop down under
+// the field; in the search dialog (`inDialog`) they are the dialog's content.
 export default function DashboardGlobalSearch({
-  mobile = false, compactBar = false, onNavigate, initialQuery = '', resultType = 'all', label, formLabel,
+  inDialog = false, onNavigate, initialQuery = '', resultType = 'all', label, formLabel,
 }) {
   const { t } = useLanguage()
   const navigate = useNavigate()
@@ -43,6 +47,7 @@ export default function DashboardGlobalSearch({
   }, [normalized])
 
   useEffect(() => {
+    if (inDialog) return undefined
     const closeOutside = (event) => {
       if (!rootRef.current?.contains(event.target)) setFocused(false)
     }
@@ -57,31 +62,9 @@ export default function DashboardGlobalSearch({
       document.removeEventListener('pointerdown', closeOutside)
       document.removeEventListener('keydown', closeOnEscape)
     }
-  }, [])
+  }, [inDialog])
 
-  useEffect(() => {
-    if (mobile) return undefined
-    const focusSearch = (event) => {
-      const target = event.target
-      const isTyping = target instanceof HTMLElement && (
-        target.matches('input, textarea, select') || target.isContentEditable
-      )
-      const input = inputRef.current
-      const searchIsVisible = Boolean(input?.getClientRects().length)
-      const modalIsOpen = Boolean(document.querySelector('[role="dialog"][aria-modal="true"]'))
-      const isSlash = event.key === '/' && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !isTyping
-      const isCmdK = event.key.toLowerCase() === 'k' && (event.ctrlKey || event.metaKey) && !event.altKey
-      if ((isSlash || isCmdK) && searchIsVisible && !modalIsOpen) {
-        event.preventDefault()
-        input.focus()
-        setFocused(true)
-      }
-    }
-    document.addEventListener('keydown', focusSearch)
-    return () => document.removeEventListener('keydown', focusSearch)
-  }, [mobile])
-
-  const open = focused && normalized.length > 0
+  const open = inDialog || (focused && normalized.length > 0)
   const canSearch = normalized.length >= 2
   const loading = canSearch && results.query !== normalized
   const resultsUrl = `/search?${new URLSearchParams({ q: normalized, type: resultType })}`
@@ -99,7 +82,7 @@ export default function DashboardGlobalSearch({
   return (
     <form
       ref={rootRef}
-      className={`relative flex min-w-0 items-center gap-2 ${mobile ? 'w-full' : 'w-full max-w-xl'}`}
+      className="st-find-form"
       role="search"
       aria-label={formLabel}
       onSubmit={submitSearch}
@@ -107,13 +90,13 @@ export default function DashboardGlobalSearch({
         if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false)
       }}
     >
-      <label className="dashboard-search min-h-10 min-w-0 flex-1">
-        <SearchIcon size={16} className="dashboard-search-icon" />
-        <span className="sr-only">{inputLabel}</span>
+      <label className="st-find">
+        <StudioIcon name="search" />
         <input
           ref={inputRef}
           type="search"
           autoComplete="off"
+          spellCheck="false"
           maxLength={80}
           value={query}
           onFocus={() => setFocused(true)}
@@ -139,69 +122,62 @@ export default function DashboardGlobalSearch({
         {query ? (
           <button
             type="button"
+            className="st-find-clear"
             onClick={() => { setQuery(''); inputRef.current?.focus() }}
             aria-label={t('Clear search')}
-            className="absolute right-2 grid h-7 w-7 place-items-center rounded-lg text-sm text-[var(--studio-text-faint)] hover:bg-[var(--studio-control-hover)] hover:text-[var(--studio-text)]"
           >
-            ×
+            <StudioIcon name="x" size={15} />
           </button>
-        ) : compactBar ? (
-          <kbd className="studio-search-kbd" aria-hidden="true">Ctrl K</kbd>
         ) : null}
+        {inDialog && <kbd aria-hidden="true">Esc</kbd>}
       </label>
-      <button
-        type="submit"
-        disabled={!canSearch}
-        className={compactBar ? 'sr-only' : 'studio-btn studio-btn-primary min-h-[2.65rem] shrink-0 rounded-full px-4'}
-      >
+      <button type="submit" disabled={!canSearch} className={inDialog ? 'sr-only' : 'st-btn st-primary'}>
         {t('Search')}
       </button>
 
       {open && (
-        <div id={suggestionsId} className="studio-menu absolute left-0 right-0 top-full z-50 mt-2 max-h-[min(70vh,32rem)] overflow-y-auto p-2 shadow-[var(--studio-shadow-menu)]">
+        <div id={suggestionsId} className={inDialog ? 'st-matches' : 'st-matches st-matches-drop'}>
           {!canSearch ? (
-            <p className="px-3 py-4 text-center text-xs text-[var(--studio-text-muted)]">{t('Type at least 2 characters to search.')}</p>
+            <p className="st-lead">{t('Type at least 2 characters to search.')}</p>
           ) : loading ? (
-            <p role="status" className="px-3 py-4 text-center text-xs text-[var(--studio-text-muted)]">{t('Searching…')}</p>
+            <p role="status" className="st-lead">{t('Searching…')}</p>
           ) : results.failed ? (
-            <p role="status" className="px-3 py-4 text-center text-xs text-[var(--studio-danger)]">{t('Search could not be completed.')}</p>
+            <p role="status" className="st-lead">{t('Search could not be completed.')}</p>
           ) : !results.users.length && !results.sites.length ? (
-            <p className="px-3 py-4 text-center text-xs text-[var(--studio-text-muted)]">{t('No results found.')}</p>
+            <p className="st-lead">{t('No results found.')}</p>
           ) : (
             <>
               {results.users.length > 0 && (
                 <section aria-labelledby={`${suggestionsId}-people`}>
-                  <h2 id={`${suggestionsId}-people`} className="px-2.5 pb-2 pt-1 text-xs font-semibold text-[var(--studio-text)]">{t('People')}</h2>
-                  <SearchPeople users={results.users} compact onNavigate={finishNavigation} />
+                  <h3 id={`${suggestionsId}-people`} className="st-match-head">{t('People')}</h3>
+                  {results.users.slice(0, SUGGESTED_PEOPLE).map((person) => {
+                    const name = person.display_name || person.username
+                    return (
+                      <Link key={person.id} to={`/u/${person.id}`} onClick={finishNavigation} className="st-result">
+                        <StudioAvatar name={name} url={person.avatar_url} />
+                        <span>{name}<small>@{person.username}</small></span>
+                        <StudioIcon name="right" size={16} />
+                      </Link>
+                    )
+                  })}
                 </section>
               )}
               {results.sites.length > 0 && (
-                <section
-                  aria-labelledby={`${suggestionsId}-sites`}
-                  className={results.users.length > 0 ? 'mt-1 border-t border-[var(--studio-border)] pt-2' : ''}
-                >
-                  <h2 id={`${suggestionsId}-sites`} className="px-2.5 pb-2 pt-1 text-xs font-semibold text-[var(--studio-text)]">{t('Sites')}</h2>
-                  <ul>
-                    {results.sites.slice(0, SUGGESTED_SITES).map((site) => (
-                      <li key={site.id}>
-                        <Link to={`/site/${site.slug}`} onClick={finishNavigation} className="studio-menu-item gap-3">
-                          <span className="w-[104px] shrink-0">
-                            <SitePreview site={site} source="public" height={62} />
-                          </span>
-                          <span className="min-w-0 flex-1">
-                            <span className="block truncate text-sm font-semibold text-[var(--studio-text)]">{site.title}</span>
-                            <span className="block truncate text-xs text-[var(--studio-text-muted)]">{site.owner_display_name}</span>
-                          </span>
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
+                <section aria-labelledby={`${suggestionsId}-sites`}>
+                  <h3 id={`${suggestionsId}-sites`} className="st-match-head">{t('Sites')}</h3>
+                  {results.sites.slice(0, SUGGESTED_SITES).map((site) => (
+                    <Link key={site.id} to={`/site/${site.slug}`} onClick={finishNavigation} className="st-result">
+                      <span className="st-thumb"><SitePreview site={site} source="public" fill /></span>
+                      <span>{site.title}<small>{[site.owner_display_name, categoryLabel(site.category, t)].filter(Boolean).join(' · ')}</small></span>
+                      <StudioIcon name="right" size={16} />
+                    </Link>
+                  ))}
                 </section>
               )}
             </>
           )}
           {canSearch && (
-            <Link to={resultsUrl} onClick={finishNavigation} className="studio-menu-item mt-2 justify-center border-t border-[var(--studio-border)] px-3 py-3 text-center text-xs">
+            <Link to={resultsUrl} onClick={finishNavigation} className="st-textbtn st-all-results">
               {t('See all results')}
             </Link>
           )}

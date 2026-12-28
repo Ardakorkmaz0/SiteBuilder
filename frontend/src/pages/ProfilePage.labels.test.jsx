@@ -3,12 +3,12 @@
 // form read as a row of unnamed text boxes.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import LanguageProvider from '../i18n/LanguageProvider.jsx'
 import UiThemeProvider from '../ui/UiThemeProvider.jsx'
 import ProfilePage from './ProfilePage.jsx'
 import { useAuthStore } from '../store/authStore.js'
-import { updateProfile } from '../api/profile.js'
+import { updateProfile, uploadAvatar } from '../api/profile.js'
 import { setDesktopViewport } from '../test/desktopViewport.js'
 
 vi.mock('../api/profile.js', () => ({
@@ -29,6 +29,10 @@ beforeEach(() => {
   globalThis.ResizeObserver = class { observe() {} disconnect() {} }
 })
 
+async function openForm() {
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit profile' }))
+}
+
 describe('the profile form', () => {
   it('names every field', async () => {
     render(
@@ -41,9 +45,31 @@ describe('the profile form', () => {
       </MemoryRouter>,
     )
 
-    for (const name of ['Display name', 'Headline', 'Bio', 'Location', 'Website']) {
-      expect(await screen.findByRole('textbox', { name })).toBeInTheDocument()
+    await openForm()
+    for (const name of ['Display name', 'Headline', 'Bio', 'Location', 'Website', 'GitHub', 'X (Twitter)', 'Instagram']) {
+      expect(screen.getByRole('textbox', { name })).toBeInTheDocument()
     }
+  })
+})
+
+// The sidebar lists pinned projects from a stored summary. Only Home and My
+// sites filled it, so a visit that began on the profile showed no pins.
+describe('the pinned projects in the sidebar', () => {
+  it('appear when the profile is the first page opened', async () => {
+    localStorage.setItem('pwb_pinned_projects', '[7]')
+    localStorage.removeItem('pwb_pinned_project_summaries')
+    setDesktopViewport()
+    render(
+      <MemoryRouter>
+        <UiThemeProvider>
+          <LanguageProvider>
+            <ProfilePage />
+          </LanguageProvider>
+        </UiThemeProvider>
+      </MemoryRouter>,
+    )
+    const sidebar = await screen.findByRole('complementary', { name: 'Sidebar' })
+    expect(await within(sidebar).findByRole('link', { name: 'Portfolio' })).toBeInTheDocument()
   })
 })
 
@@ -83,7 +109,8 @@ describe('a refused link', () => {
         </UiThemeProvider>
       </MemoryRouter>,
     )
-    const website = await screen.findByRole('textbox', { name: 'Website' })
+    await openForm()
+    const website = screen.getByRole('textbox', { name: 'Website' })
     fireEvent.change(website, { target: { value: 'not an address' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save profile' }))
 
@@ -97,11 +124,32 @@ describe('a refused link', () => {
   })
 })
 
+describe('a photo the server refuses', () => {
+  it('is said beside the photo button, not at the end of the form', async () => {
+    uploadAvatar.mockRejectedValueOnce(new Error('That file is not a picture.'))
+    render(
+      <MemoryRouter>
+        <UiThemeProvider>
+          <LanguageProvider>
+            <ProfilePage />
+          </LanguageProvider>
+        </UiThemeProvider>
+      </MemoryRouter>,
+    )
+    await openForm()
+    const dialog = screen.getByRole('dialog', { name: 'Edit profile' })
+    fireEvent.change(dialog.querySelector('input[type="file"]'), { target: { files: [new File(['x'], 'x.png', { type: 'image/png' })] } })
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('That file is not a picture.')
+    // Directly after the button, in the same group.
+    expect(within(dialog).getByRole('button', { name: 'Upload photo' }).nextElementSibling).toBe(alert)
+  })
+})
 
-// The desktop page (from 1024px) draws its own form; its fields are named too.
-describe('the profile form on a desktop', () => {
-  it('names every field', async () => {
-    const restore = setDesktopViewport()
+describe('saving the profile', () => {
+  it.each([['a phone', false], ['a desktop', true]])('shows the new name on %s and closes the form', async (_, desktop) => {
+    const restore = desktop ? setDesktopViewport() : () => {}
+    updateProfile.mockResolvedValueOnce({ display_name: 'Ada Lovelace', headline: 'Engineer' })
     try {
       render(
         <MemoryRouter>
@@ -112,10 +160,12 @@ describe('the profile form on a desktop', () => {
           </UiThemeProvider>
         </MemoryRouter>,
       )
-      for (const name of ['Display name', 'Headline', 'Bio', 'Location', 'Website']) {
-        expect(await screen.findByRole('textbox', { name })).toBeInTheDocument()
-      }
-      expect(document.querySelector('.workspace-page')).toBeNull()
+      await openForm()
+      fireEvent.change(screen.getByRole('textbox', { name: 'Display name' }), { target: { value: 'Ada Lovelace' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Save profile' }))
+      expect(await screen.findByRole('heading', { name: 'Ada Lovelace' })).toBeInTheDocument()
+      expect(updateProfile).toHaveBeenLastCalledWith(expect.objectContaining({ display_name: 'Ada Lovelace', website: '' }))
+      expect(screen.queryByRole('dialog', { name: 'Edit profile' })).not.toBeInTheDocument()
     } finally {
       restore()
     }

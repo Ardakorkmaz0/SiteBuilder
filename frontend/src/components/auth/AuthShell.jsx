@@ -71,18 +71,16 @@ export default function AuthShell({ title, description, onSubmit, children, foot
     <main className="themed-auth-page min-h-[100dvh] bg-[var(--studio-shell)] text-[var(--studio-text)]">
       <div className="mx-auto flex min-h-[100dvh] w-full max-w-6xl flex-col px-4 py-4 sm:px-6 sm:py-5 lg:px-8">
         <header className="flex min-h-10 items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <span className="brand-mark" aria-hidden="true">S</span>
-            <span className="truncate text-base font-semibold text-[var(--studio-text)] sm:text-lg">
-              Sitebuilder
-            </span>
+          <div className="preview-brand">
+            <i className="preview-brand-mark" aria-hidden="true" />
+            <strong>SiteBuilder</strong>
           </div>
           <LanguageSwitcher />
         </header>
 
         <div className="grid flex-1 items-start gap-8 py-6 lg:grid-cols-[minmax(0,1fr)_minmax(24rem,27rem)] lg:items-center lg:gap-20 lg:py-10">
           <aside className="hidden lg:block">
-            <p className="max-w-xl font-[family-name:var(--font-display)] text-4xl font-semibold leading-[1.1] text-[var(--studio-text)] xl:text-5xl">
+            <p className="max-w-xl font-[family-name:var(--font-display)] text-4xl font-semibold leading-[1.1] tracking-[-0.045em] text-[var(--studio-text)] xl:text-5xl">
               {t('Build and publish your first site in minutes.')}
             </p>
             <p className="mt-4 max-w-md text-base leading-7 text-[var(--studio-text-muted)]">
@@ -97,10 +95,10 @@ export default function AuthShell({ title, description, onSubmit, children, foot
             <Surface
               {...surfaceProps}
               aria-labelledby="auth-page-title"
-              className="studio-auth-card rounded-[var(--studio-radius-2xl)] border border-[var(--studio-border)] bg-[var(--studio-panel-raised)] px-3 py-6 min-[360px]:px-5 sm:p-8"
+              className="studio-auth-card rounded-xl border border-[var(--studio-border)] bg-[var(--studio-panel-raised)] px-3 py-6 min-[360px]:px-5 sm:p-8"
             >
               <div>
-                <h1 id="auth-page-title" className="text-2xl font-semibold text-[var(--studio-text)]">
+                <h1 id="auth-page-title" className="text-2xl font-semibold tracking-[-0.04em] text-[var(--studio-text)]">
                   {title}
                 </h1>
                 <p className="mt-1.5 text-sm leading-6 text-[var(--studio-text-muted)]">

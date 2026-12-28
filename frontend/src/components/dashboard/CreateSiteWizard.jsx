@@ -7,6 +7,7 @@ import { localizeTemplateHtml } from '../../utils/templateLocalization.js'
 import { DEFAULT_THEME } from '../../utils/theme.js'
 import { apiError } from '../../utils/errors.js'
 import { readFileText } from '../../utils/fileText.js'
+import StudioIcon from './StudioIcon.jsx'
 import { CheckIcon, FileCodeIcon, LayersIcon, PaletteIcon } from '../icons.jsx'
 import { useDialogMotion } from '../../ui/useDialogMotion.js'
 import { useIsGuest } from '../../store/authStore.js'
@@ -57,7 +58,7 @@ function MiniPreview({ html, title }) {
   }, [])
 
   return (
-    <div ref={boxRef} className="aspect-[4/3] overflow-hidden border-b border-[var(--studio-border)] bg-[var(--studio-panel-raised)]" data-theme-inverted>
+    <div ref={boxRef} className="aspect-[2/1] overflow-hidden sm:aspect-[4/3] rounded-[var(--studio-radius-sm)] bg-[var(--studio-panel-raised)]" data-theme-inverted>
       <iframe
         title={title}
         srcDoc={html}
@@ -209,47 +210,47 @@ export default function CreateSiteWizard({ open, origin, onClose, onCreated }) {
   const stepLabels = [t('Site title'), t('Starting point'), t('Ready to create')]
 
   return (
-    <div ref={backdropRef} className="studio-theme-surface studio-overlay studio-create-overlay fixed inset-0 z-[80] flex items-center justify-center p-2 sm:p-4" onClick={close} onKeyDown={onKeyDown}>
+    <div ref={backdropRef} className="studio-theme-surface studio-overlay studio-create-overlay fixed inset-0 z-[150] flex items-end justify-center sm:items-center sm:p-4" onClick={close} onKeyDown={onKeyDown}>
       <section
         ref={dialogRef}
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="create-site-title"
-        className="studio-create-dialog flex h-[min(46rem,calc(100dvh-1rem))] w-full max-w-5xl flex-col overflow-hidden rounded-[var(--studio-radius-2xl)] border border-[var(--studio-border)] bg-[var(--studio-panel-raised)] text-[var(--studio-text)] shadow-[var(--studio-shadow-lg)] sm:h-[min(46rem,calc(100dvh-2rem))]"
+        className="studio-create-dialog flex w-full max-w-4xl flex-col overflow-hidden bg-[var(--studio-panel-raised)] text-[var(--studio-text)]"
         onClick={(event) => event.stopPropagation()}
       >
-        <header className="border-b border-[var(--studio-border)] px-4 py-3.5 sm:px-6">
-          <div className="flex items-center gap-3">
+        <header className="px-[19px] pt-5 sm:px-6 sm:pt-6">
+          <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
-              <h2 id="create-site-title" className="truncate font-bold text-[var(--studio-text)]">{t('Create a new site')}</h2>
-              <p className="text-xs text-[var(--studio-text-muted)]">{t('Step {current} of 3', { current: step + 1 })} · {stepLabels[step]}</p>
+              <h2 id="create-site-title" className="studio-create-title">{t('Create a new site')}</h2>
+              <p className="mt-1 text-[0.8125rem] text-[var(--studio-text-muted)]">{t('Step {current} of 3', { current: step + 1 })} · {stepLabels[step]}</p>
             </div>
-            <button type="button" aria-label={t('Close')} onClick={close} className="studio-icon-btn shrink-0 border border-[var(--studio-border)] bg-[var(--studio-control)]">×</button>
+            <button type="button" aria-label={t('Close')} onClick={close} title={t('Close')} className="studio-create-close"><StudioIcon name="x" /></button>
           </div>
           <div className="mt-3 grid grid-cols-3 gap-1.5" aria-hidden="true">
             {stepLabels.map((label, index) => (
               <div key={label} className="min-w-0">
                 <span className="studio-create-progress"><span data-complete={index <= step} /></span>
-                <span className={`mt-1.5 hidden truncate text-[10px] font-semibold sm:block ${index === step ? 'text-[var(--studio-text)]' : 'text-[var(--studio-text-faint)]'}`}>{label}</span>
+                <span className={`mt-1.5 hidden truncate text-xs font-medium sm:block ${index === step ? 'text-[var(--studio-text)]' : 'text-[var(--studio-text-faint)]'}`}>{label}</span>
               </div>
             ))}
           </div>
         </header>
 
-        <div key={step} data-direction={stepDirection} className="studio-create-step min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+        <div key={step} data-direction={stepDirection} className="studio-create-step min-h-0 flex-1 overflow-y-auto px-[19px] py-5 sm:px-6">
           {step === 0 && (
             <div className="space-y-5">
               <label className="block">
-                <span className="mb-1.5 block text-sm font-semibold text-[var(--studio-text)]">{t('Site title')}</span>
-                <input autoFocus value={title} onChange={(event) => setTitle(event.target.value)} placeholder={t('e.g. My Portfolio')} className="studio-input min-h-11 w-full px-3.5 text-sm" />
+                <span className="mb-1.5 block text-[0.8125rem] font-medium text-[var(--studio-text)]">{t('Site title')}</span>
+                <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder={t('e.g. My Portfolio')} className="studio-input min-h-11 w-full px-3.5 text-sm" />
               </label>
               <fieldset>
-                <legend className="mb-2 text-sm font-semibold text-[var(--studio-text)]">{t('What kind of site is this?')}</legend>
+                <legend className="mb-2 text-[0.8125rem] font-medium text-[var(--studio-text)]">{t('What kind of site is this?')}</legend>
                 <div className="space-y-4">
                   {[...TEMPLATE_LIBRARY_GROUPS, { id: 'other', name: '', categories: [OTHER_CATEGORY] }].map((group) => (
                     <div key={group.id} role="group" aria-label={group.name ? t(group.name) : t(OTHER_CATEGORY.name)}>
-                      {group.name && <p className="mb-1.5 text-xs font-semibold text-[var(--studio-text-faint)]">{t(group.name)}</p>}
+                      {group.name && <p className="mb-1.5 text-xs text-[var(--studio-text-muted)]">{t(group.name)}</p>}
                       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                         {group.categories.map((item) => (
                           <button
@@ -262,9 +263,9 @@ export default function CreateSiteWizard({ open, origin, onClose, onCreated }) {
                               if (!item.variants.length && startMode === 'template') setStartMode('blank')
                             }}
                             aria-pressed={categoryId === item.id}
-                            className={`studio-create-choice relative flex min-h-20 items-center gap-3 rounded-xl border p-3 text-left transition ${categoryId === item.id ? 'border-[var(--studio-accent)] bg-[var(--studio-accent-soft)] shadow-sm' : 'border-[var(--studio-border)] bg-[var(--studio-panel-muted)] hover:border-[var(--studio-border-strong)] hover:bg-[var(--studio-control-hover)]'}`}
+                            className={`studio-create-choice relative flex min-h-20 items-center gap-3 rounded-[var(--studio-radius-lg)] border p-3 text-left transition ${categoryId === item.id ? 'border-[var(--studio-accent)] bg-[var(--studio-accent-soft)]' : 'border-[var(--studio-border)] hover:border-[var(--studio-border-strong)] hover:bg-[var(--studio-panel-muted)]'}`}
                           >
-                            <span className="min-w-0 pr-5"><strong className="block text-sm text-[var(--studio-text)]">{t(item.name)}</strong><span className="mt-0.5 line-clamp-2 text-xs leading-4 text-[var(--studio-text-muted)]">{t(item.desc)}</span></span>
+                            <span className="min-w-0 pr-5"><strong className="block text-[0.8125rem] font-medium text-[var(--studio-text)]">{t(item.name)}</strong><span className="mt-0.5 line-clamp-2 text-xs leading-4 text-[var(--studio-text-muted)]">{t(item.desc)}</span></span>
                             {categoryId === item.id && <span className="absolute right-2.5 top-2.5 grid h-5 w-5 place-items-center rounded-full bg-[var(--studio-accent)] text-[var(--studio-on-accent)]"><CheckIcon size={12} /></span>}
                           </button>
                         ))}
@@ -279,7 +280,7 @@ export default function CreateSiteWizard({ open, origin, onClose, onCreated }) {
           {step === 1 && (
             <div className="space-y-5">
               <fieldset>
-                <legend className="mb-2 text-sm font-semibold text-[var(--studio-text)]">{t('How do you want to start?')}</legend>
+                <legend className="mb-2 text-[0.8125rem] font-medium text-[var(--studio-text)]">{t('How do you want to start?')}</legend>
                 <div className="grid gap-2 sm:grid-cols-3">
                   {availableModes.map((mode) => {
                     const ModeIcon = mode.icon
@@ -290,10 +291,10 @@ export default function CreateSiteWizard({ open, origin, onClose, onCreated }) {
                         type="button"
                         onClick={() => setStartMode(mode.id)}
                         aria-pressed={selected}
-                        className={`studio-create-choice relative flex min-h-28 flex-col gap-3 rounded-xl border p-3.5 text-left transition ${selected ? 'border-[var(--studio-accent)] bg-[var(--studio-accent-soft)] shadow-sm' : 'border-[var(--studio-border)] bg-[var(--studio-panel-muted)] hover:border-[var(--studio-border-strong)] hover:bg-[var(--studio-control-hover)]'}`}
+                        className={`studio-create-choice relative flex min-h-28 flex-col gap-3 rounded-[var(--studio-radius-lg)] border p-3.5 text-left transition ${selected ? 'border-[var(--studio-accent)] bg-[var(--studio-accent-soft)]' : 'border-[var(--studio-border)] hover:border-[var(--studio-border-strong)] hover:bg-[var(--studio-panel-muted)]'}`}
                       >
-                        <span className={`grid h-9 w-9 place-items-center rounded-xl ${selected ? 'bg-[var(--studio-accent)] text-[var(--studio-on-accent)]' : 'bg-[var(--studio-control)] text-[var(--studio-text-muted)]'}`} aria-hidden><ModeIcon size={17} /></span>
-                        <span className="min-w-0"><strong className="block text-sm text-[var(--studio-text)]">{t(mode.name)}</strong><span className="mt-1 block text-xs leading-4 text-[var(--studio-text-muted)]">{t(mode.desc)}</span></span>
+                        <span className={`grid h-9 w-9 place-items-center rounded-[var(--studio-radius-lg)] ${selected ? 'bg-[var(--studio-accent)] text-[var(--studio-on-accent)]' : 'bg-[var(--studio-control)] text-[var(--studio-text-muted)]'}`} aria-hidden><ModeIcon size={17} /></span>
+                        <span className="min-w-0"><strong className="block text-[0.8125rem] font-medium text-[var(--studio-text)]">{t(mode.name)}</strong><span className="mt-1 block text-xs leading-4 text-[var(--studio-text-muted)]">{t(mode.desc)}</span></span>
                       </button>
                     )
                   })}
@@ -303,23 +304,23 @@ export default function CreateSiteWizard({ open, origin, onClose, onCreated }) {
               {effectiveMode === 'template' && (
                 <>
                   <fieldset>
-                    <legend className="mb-2 text-sm font-semibold text-[var(--studio-text)]">{t('Content language')}</legend>
+                    <legend className="mb-2 text-[0.8125rem] font-medium text-[var(--studio-text)]">{t('Content language')}</legend>
                     <div className="flex gap-2">
                       {[['tr', 'Türkçe'], ['en', 'English']].map(([value, label]) => (
-                        <button key={value} type="button" onClick={() => setContentLanguage(value)} aria-pressed={contentLanguage === value} className={`rounded-lg border px-4 py-2 text-sm font-semibold ${contentLanguage === value ? 'border-[var(--studio-accent)] bg-[var(--studio-accent-soft)] text-[var(--studio-accent-hover)]' : 'border-[var(--studio-border-strong)] text-[var(--studio-text)]'}`}>{label}</button>
+                        <button key={value} type="button" onClick={() => setContentLanguage(value)} aria-pressed={contentLanguage === value} className={`rounded-[var(--studio-radius-sm)] border px-4 py-2 text-[0.8125rem] font-medium ${contentLanguage === value ? 'border-[var(--studio-accent)] bg-[var(--studio-accent-soft)] text-[var(--studio-accent-hover)]' : 'border-[var(--studio-border-strong)] text-[var(--studio-text)]'}`}>{label}</button>
                       ))}
                     </div>
                   </fieldset>
                   <fieldset>
-                    <legend className="mb-2 text-sm font-semibold text-[var(--studio-text)]">{t('Choose a template')}</legend>
-                    <div className="grid gap-3 sm:grid-cols-2">
+                    <legend className="mb-2 text-[0.8125rem] font-medium text-[var(--studio-text)]">{t('Choose a template')}</legend>
+                    <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
                       {recommended.map((item) => {
                         const selected = item.id === selectedTemplate.id
                         const sample = localizeTemplateHtml(item.build(previewTitle), contentLanguage)
                         return (
-                          <button key={item.id} type="button" onClick={() => setTemplateId(item.id)} aria-pressed={selected} className={`studio-create-choice overflow-hidden rounded-xl border bg-[var(--studio-panel-muted)] text-left transition ${selected ? 'border-[var(--studio-accent)] ring-2 ring-[var(--studio-focus-ring)]' : 'border-[var(--studio-border)] hover:border-[var(--studio-border-strong)]'}`}>
+                          <button key={item.id} type="button" onClick={() => setTemplateId(item.id)} aria-pressed={selected} className={`studio-create-choice overflow-hidden rounded-[var(--studio-radius-lg)] border p-1.5 text-left transition ${selected ? 'border-[var(--studio-accent)]' : 'border-[var(--studio-border)] hover:border-[var(--studio-border-strong)]'}`}>
                             <MiniPreview html={sample} title={t('{name} preview', { name: t(item.name) })} />
-                            <span className="flex items-center justify-between gap-2 p-3 text-sm font-semibold text-[var(--studio-text)]">
+                            <span className="flex items-center justify-between gap-2 px-1.5 py-2 text-[0.8125rem] font-medium text-[var(--studio-text)]">
                               <span className="min-w-0">{t(item.name)}{item.layout && <span className="ml-2 text-[11px] font-medium text-[var(--studio-text-faint)]">{t(LAYOUT_NAMES[item.layout])}</span>}</span>
                               {selected && <CheckIcon size={14} className="shrink-0 text-[var(--studio-accent-hover)]" />}
                             </span>
@@ -337,7 +338,7 @@ export default function CreateSiteWizard({ open, origin, onClose, onCreated }) {
               )}
 
               {effectiveMode === 'blank' && (
-                <div className="rounded-xl border border-dashed border-[var(--studio-border-strong)] bg-[var(--studio-panel-muted)] p-5 text-sm leading-6 text-[var(--studio-text-muted)]">
+                <div className="rounded-[var(--studio-radius-lg)] border border-dashed border-[var(--studio-border-strong)] bg-[var(--studio-panel-muted)] p-5 text-sm leading-6 text-[var(--studio-text-muted)]">
                   {t('You start with an empty canvas and drag components onto it yourself; nothing is pre-made.')}
                 </div>
               )}
@@ -374,11 +375,11 @@ export default function CreateSiteWizard({ open, origin, onClose, onCreated }) {
                     className="studio-input w-full resize-y px-3 py-2.5 font-mono text-xs leading-relaxed"
                   />
                   {importHtml.trim() ? (
-                    <div className="overflow-hidden rounded-xl border border-[var(--studio-border)]">
+                    <div className="overflow-hidden rounded-[var(--studio-radius-lg)] border border-[var(--studio-border)]">
                       <iframe title={t('Imported HTML preview')} srcDoc={importHtml} sandbox="" className="h-[240px] w-full border-0 bg-[var(--studio-panel-raised)]" />
                     </div>
                   ) : (
-                    <p className="rounded-xl border border-dashed border-[var(--studio-border-strong)] bg-[var(--studio-panel-muted)] p-4 text-sm leading-6 text-[var(--studio-text-muted)]">
+                    <p className="rounded-[var(--studio-radius-lg)] border border-dashed border-[var(--studio-border-strong)] bg-[var(--studio-panel-muted)] p-4 text-sm leading-6 text-[var(--studio-text-muted)]">
                       {t('No file yet? Continue without one: the editor opens an empty HTML page where you can upload, paste or write your code.')}
                     </p>
                   )}
@@ -390,30 +391,30 @@ export default function CreateSiteWizard({ open, origin, onClose, onCreated }) {
           {step === 2 && (
             <div className="grid gap-5 md:grid-cols-[1fr_1.2fr]">
               <div className="space-y-3">
-                <h3 className="text-lg font-bold text-[var(--studio-text)]">{t('Ready to create')}</h3>
-                <dl className="divide-y divide-[var(--studio-border)] rounded-xl border border-[var(--studio-border)] bg-[var(--studio-panel-muted)] text-sm">
-                  <div className="flex justify-between gap-3 p-3"><dt className="text-[var(--studio-text-muted)]">{t('Site title')}</dt><dd className="font-semibold text-[var(--studio-text)]">{title.trim()}</dd></div>
-                  <div className="flex justify-between gap-3 p-3"><dt className="text-[var(--studio-text-muted)]">{t('Type')}</dt><dd className="font-semibold text-[var(--studio-text)]">{t(category.name)}</dd></div>
+                <h3 className="text-base font-medium text-[var(--studio-text)]">{t('Ready to create')}</h3>
+                <dl className="divide-y divide-[var(--studio-border)] rounded-[var(--studio-radius-lg)] border border-[var(--studio-border)] text-sm">
+                  <div className="flex justify-between gap-3 p-3"><dt className="text-[var(--studio-text-muted)]">{t('Site title')}</dt><dd className="font-medium text-[var(--studio-text)]">{title.trim()}</dd></div>
+                  <div className="flex justify-between gap-3 p-3"><dt className="text-[var(--studio-text-muted)]">{t('Type')}</dt><dd className="font-medium text-[var(--studio-text)]">{t(category.name)}</dd></div>
                   <div className="flex justify-between gap-3 p-3"><dt className="text-[var(--studio-text-muted)]">{t('Starting point')}</dt><dd className="max-w-[200px] truncate font-semibold text-[var(--studio-text)]">{startLabel}</dd></div>
                   {effectiveMode === 'template' && (
                     <div className="flex justify-between gap-3 p-3"><dt className="text-[var(--studio-text-muted)]">{t('Content language')}</dt><dd className="font-semibold text-[var(--studio-text)]">{contentLanguage === 'tr' ? 'Türkçe' : 'English'}</dd></div>
                   )}
                 </dl>
                 {!isGuest && (
-                  <label className="flex items-start gap-2 rounded-xl border border-[var(--studio-border)] bg-[var(--studio-panel-muted)] p-3 text-sm text-[var(--studio-text)]">
+                  <label className="flex items-start gap-2 rounded-[var(--studio-radius-lg)] border border-[var(--studio-border)] p-3 text-sm text-[var(--studio-text)]">
                     <input type="checkbox" checked={publishNow} onChange={(event) => setPublishNow(event.target.checked)} className="mt-0.5" />
                     <span><strong className="block">{t('Publish immediately')}</strong><span className="text-xs text-[var(--studio-text-muted)]">{t('Leave this off to review the site in the editor first.')}</span></span>
                   </label>
                 )}
               </div>
               {effectiveMode === 'blank' || emptyImport ? (
-                <div className="flex items-center justify-center rounded-xl border-2 border-dashed border-[var(--studio-border-strong)] bg-[var(--studio-panel-muted)] p-6 text-center text-sm text-[var(--studio-text-faint)]">
+                <div className="flex items-center justify-center rounded-[var(--studio-radius-lg)] border border-dashed border-[var(--studio-border-strong)] bg-[var(--studio-panel-muted)] p-6 text-center text-sm text-[var(--studio-text-faint)]">
                   {emptyImport
                     ? t('Empty HTML page: you will upload, paste or write its code in the editor.')
                     : t('Empty canvas: you will design this page from scratch in the editor.')}
                 </div>
               ) : (
-                <div className="overflow-hidden rounded-xl border border-[var(--studio-border)] bg-[var(--studio-control)]">
+                <div className="overflow-hidden rounded-[var(--studio-radius-lg)] border border-[var(--studio-border)] bg-[var(--studio-control)]">
                   <iframe
                     title={t('Selected template preview')}
                     srcDoc={effectiveMode === 'template' ? localizedPreview : importHtml}
@@ -427,19 +428,19 @@ export default function CreateSiteWizard({ open, origin, onClose, onCreated }) {
           {error && <p role="alert" className="studio-status-danger mt-4 rounded-lg border px-3 py-2 text-sm">{error}</p>}
         </div>
 
-        <footer className="flex items-center justify-between gap-3 border-t border-[var(--studio-border)] bg-[var(--studio-panel-muted)] px-4 py-3.5 sm:px-6">
-          <button type="button" onClick={step === 0 ? close : () => changeStep(step - 1)} disabled={creating} className="studio-btn studio-btn-secondary min-h-10 px-4">{step === 0 ? t('Cancel') : t('Back')}</button>
+        <footer className="studio-create-footer flex items-center gap-2.5 sm:justify-between sm:gap-3 border-t border-[var(--studio-border)] px-[19px] pt-3.5 sm:px-6">
+          <button type="button" onClick={step === 0 ? close : () => changeStep(step - 1)} disabled={creating} className={`studio-btn min-h-11 flex-1 px-3 sm:min-h-10 sm:flex-none sm:px-4 ${step === 0 ? 'studio-btn-secondary sm:border-transparent sm:bg-transparent' : 'studio-btn-secondary'}`}>{step === 0 ? t('Cancel') : t('Back')}</button>
           {step < 2 ? (
             <button
               type="button"
               onClick={() => changeStep(step + 1)}
               disabled={(step === 0 && !title.trim()) || (step === 1 && !canLeaveStartStep)}
-              className="studio-btn studio-btn-primary min-h-10 px-5"
+              className="studio-btn studio-btn-primary min-h-11 flex-[1.45] px-3 sm:min-h-10 sm:flex-none sm:px-5"
             >
               {t('Next →')}
             </button>
           ) : (
-            <button type="button" onClick={create} disabled={creating || !canLeaveStartStep} className="studio-btn studio-btn-primary min-h-10 px-5">{creating ? t('Creating…') : t('Create and open editor')}</button>
+            <button type="button" onClick={create} disabled={creating || !canLeaveStartStep} className="studio-btn studio-btn-primary min-h-11 flex-[1.45] px-3 sm:min-h-10 sm:flex-none sm:px-5">{creating ? t('Creating…') : t('Create and open editor')}</button>
           )}
         </footer>
       </section>

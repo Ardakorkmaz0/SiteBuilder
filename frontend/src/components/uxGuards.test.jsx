@@ -4,7 +4,6 @@ import { MemoryRouter } from 'react-router-dom'
 import LanguageProvider from '../i18n/LanguageProvider.jsx'
 import UiThemeProvider from '../ui/UiThemeProvider.jsx'
 import ExplorePage from '../pages/ExplorePage.jsx'
-import HomePage from '../pages/HomePage.jsx'
 import FavoritesPage from '../pages/FavoritesPage.jsx'
 import TemplatePicker from './editor/TemplatePicker.jsx'
 import MobileEditorPreview from './editor/MobileEditorPreview.jsx'
@@ -22,15 +21,18 @@ vi.mock('../api/explore.js', () => ({
   removeFavorite: vi.fn(),
 }))
 
-vi.mock('../store/authStore.js', () => ({
-  useAuthStore: Object.assign((selector) => selector({
+vi.mock('../store/authStore.js', () => {
+  const state = {
     user: { id: 1, username: 'tester', display_name: 'Test User', is_staff: false },
     logout: vi.fn(),
-  }), { subscribe: () => () => {} }),
-  // A signed-in account in these guards: the guest chrome is covered by its
-  // own tests.
-  useIsGuest: () => false,
-}))
+  }
+  return {
+    useAuthStore: Object.assign((selector) => selector(state), { getState: () => state, subscribe: () => () => {} }),
+    // A signed-in account in these guards: the guest chrome is covered by its
+    // own tests.
+    useIsGuest: () => false,
+  }
+})
 
 vi.mock('../api/sites.js', () => ({
   cloneSite: vi.fn(),
@@ -100,37 +102,12 @@ describe('responsive and accessibility guards', () => {
     expect(screen.getByRole('link', { name: 'Work' })).toBeInTheDocument()
   })
 
-  it('keeps the Explore header shrinkable and exposes a named mobile menu', async () => {
+  it('starts every dashboard page with a way past the navigation', async () => {
     renderWithShell(<ExplorePage />)
-    const headerInner = screen.getByTestId('explore-header-inner')
-    expect(headerInner).toHaveClass('dashboard-header-inner')
-    expect(screen.getByRole('navigation', { name: 'Navigation' })).toBeInTheDocument()
-    const mobileMenu = screen.getByRole('button', { name: 'Open menu' })
-    expect(mobileMenu).toHaveAttribute('aria-expanded', 'false')
     expect(screen.getByRole('link', { name: 'Skip to content' })).toHaveAttribute('href', '#explore-main')
-    fireEvent.click(mobileMenu)
-    expect(mobileMenu).toHaveAttribute('aria-expanded', 'true')
-    expect(screen.getByRole('navigation', { name: 'Mobile navigation' })).toBeInTheDocument()
+    expect(document.getElementById('explore-main')).not.toBeNull()
+    expect(screen.getByRole('navigation', { name: 'Quick navigation' })).toBeInTheDocument()
     await waitFor(() => expect(screen.getByText('Nothing here yet')).toBeInTheDocument())
-  })
-
-  it('offers one-click continuation for the most recently edited site', async () => {
-    vi.mocked(listSites).mockResolvedValueOnce([
-      {
-        id: 42,
-        title: 'Latest portfolio',
-        slug: 'latest-portfolio',
-        published: false,
-        updated_at: '2026-07-17T10:30:00Z',
-        view_count: 12,
-        favorite_count: 3,
-      },
-    ])
-    renderWithShell(<HomePage />)
-
-    // The project's own name is the heading; the continue link says the rest.
-    expect(await screen.findByRole('heading', { name: 'Latest portfolio' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Continue editing: Latest portfolio' })).toHaveAttribute('href', '/editor/42')
   })
 
   it('uses the persistent header for site and creator search', async () => {
@@ -160,7 +137,7 @@ describe('responsive and accessibility guards', () => {
     renderWithShell(<FavoritesPage />)
 
     expect(await screen.findByText('Ada Portfolio')).toBeInTheDocument()
-    expect(within(screen.getByRole('navigation', { name: 'Navigation' })).getByRole('link', { name: 'Favorites' })).toHaveAttribute('aria-current', 'page')
+    expect(within(screen.getByRole('navigation', { name: 'Quick navigation' })).getByRole('link', { name: 'Favorites' })).toHaveAttribute('aria-current', 'page')
 
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search favorites' }), {
       target: { value: 'missing' },

@@ -40,7 +40,12 @@ export async function signIn(page, username, password, expectedStatus = 200) {
 }
 
 export async function signOut(page) {
-  await page.getByRole('button', { name: 'Account menu', exact: true }).click()
+  // A desktop has it in the account menu, a phone on the profile page.
+  const accountMenu = page.getByRole('button', { name: 'Account menu', exact: true })
+  const phoneTabs = page.getByRole('navigation', { name: 'Quick navigation', exact: true })
+  await expect(accountMenu.or(phoneTabs)).toBeVisible()
+  if (await accountMenu.isVisible()) await accountMenu.click()
+  else await phoneTabs.getByRole('link', { name: 'Profile', exact: true }).click()
   await page.getByRole('button', { name: 'Log out', exact: true }).click()
   await expect(page).toHaveURL(/\/login$/)
 }

@@ -1,4 +1,5 @@
-// Explore from 1024px up: Studio desktop spotlight and underline category tabs.
+// Explore from 921px up: the spotlight steps through the first sites of the
+// feed, and the categories are tabs.
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -12,6 +13,8 @@ vi.mock('../api/explore.js', () => ({ listExplore: vi.fn(), addFavorite: vi.fn()
 vi.mock('../api/sites.js', () => ({ cloneSite: vi.fn() }))
 vi.mock('../components/dashboard/DashboardHeader.jsx', () => ({ default: () => <header>Dashboard</header> }))
 vi.mock('../components/dashboard/SitePreview.jsx', () => ({ default: () => <div /> }))
+// The spotlight looks for a photo in the site's page.
+vi.mock('../utils/sitePreviewDocument.js', () => ({ loadPreview: vi.fn(() => Promise.resolve('')) }))
 
 const site = {
   id: 7, slug: 'explore-site', title: 'Explore site', owner_display_name: 'Ada',
@@ -26,19 +29,21 @@ beforeEach(() => {
   localStorage.setItem('pwb_language', 'en')
   useAuthStore.getState().logout()
   useAuthStore.setState({ user: { id: 100, username: 'ada' }, token: 'test-session' })
-  vi.mocked(listExplore).mockReset().mockResolvedValue({ results: [site], next: null })
+  vi.mocked(listExplore).mockReset().mockResolvedValue({ results: [site, { ...site, id: 8, slug: 'second-site', title: 'Second site' }], next: null })
 })
 
 describe('ExplorePage spotlight on a desktop', () => {
-  it('shows the first community site with a single named link and category tabs', async () => {
+  it('steps through the first community sites, over the category tabs', async () => {
     render(<LanguageProvider><MemoryRouter><ExplorePage /></MemoryRouter></LanguageProvider>)
     const spotlight = await screen.findByRole('region', { name: 'Explore site' })
     expect(spotlight).toHaveTextContent('Community spotlight')
-    expect(spotlight).toHaveTextContent('Made by Ada')
-    const links = within(spotlight).getAllByRole('link')
-    expect(links).toHaveLength(1)
-    expect(links[0]).toHaveAccessibleName('View featured site: Explore site')
-    expect(links[0]).toHaveAttribute('href', '/site/explore-site')
+    expect(spotlight).toHaveTextContent('Ada')
+    expect(within(spotlight).getByRole('link', { name: 'View featured site: Explore site' })).toHaveAttribute('href', '/site/explore-site')
+    fireEvent.click(within(spotlight).getByRole('button', { name: 'Next site' }))
+    const second = screen.getByRole('region', { name: 'Second site' })
+    expect(within(second).getByRole('link', { name: 'View featured site: Second site' })).toHaveAttribute('href', '/site/second-site')
+    fireEvent.click(within(second).getByRole('button', { name: 'Next site' }))
+    expect(screen.getByRole('region', { name: 'Explore site' })).toBeInTheDocument()
 
     const categories = screen.getByRole('group', { name: 'Site categories' })
     expect(within(categories).getByRole('button', { name: 'All', exact: true })).toHaveAttribute('aria-pressed', 'true')

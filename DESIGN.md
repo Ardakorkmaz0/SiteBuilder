@@ -5,18 +5,32 @@ The locked design system for every Sitebuilder screen **except the editor**
 first; when a screen needs something this file does not allow, amend this
 file, do not override it locally.
 
-Implementation: `frontend/src/ui/app-surface.css`, applied under
-`<html data-surface="app">` (set by `frontend/src/ui/surface.js`). The editor
-keeps the studio theme in `frontend/src/index.css` untouched.
+Implementation, under `<html data-surface="app">` (set by
+`frontend/src/ui/surface.js`):
 
-Direction updated by the owner on 2026-12-27 (Studio integration): a calm,
-flat, technical production workspace built on Radix-inspired Slate neutrals,
-one Indigo primary action colour, and Jade status dots; collapsible left
-sidebar with the circular SiteBuilder logo at top-left (collapsing to
-icon-only), Pano-style sticky top bar, Masa-style split recent-projects
-inspector on desktop, Odak-style underline tabs and flat card grids, and a
-single-column mobile experience with a 5-tab bottom bar. The editor stays out
-of scope.
+- `frontend/src/ui/studio.css`: the dashboard (Home, My sites, Favorites,
+  Explore, Blocks, Profile, search, public profiles) and its dialogs. Every
+  rule needs an `st` root (`StudioShell`, `StudioDialog`) and every class
+  starts with `st-`. The rules are unlayered, so they win over Tailwind
+  utilities: a screen built with utilities inside the shell goes in
+  `.st-plain`, and a dialog built with them is rendered outside the root.
+- `frontend/src/ui/admin.css`: Settings and Admin, inside `.st-plain`.
+- `frontend/src/ui/app-surface.css`: the `--studio-*` tokens and the shared
+  buttons and fields of every other app screen.
+- `frontend/src/index.css`, `.preview-*`: the bar above a previewed site.
+
+The editor keeps the studio theme in `frontend/src/index.css` untouched.
+
+Direction set by the owner on 2026-12-28: the dashboard looks like the owner's
+Studio demo (`06-studyo-tam-demo.html`, kept outside the repository). A calm,
+flat workspace on Slate neutrals with one Indigo action colour and Jade status
+dots. Two layouts share the class names, and the breakpoint is 921px in both
+`studio.css` and `utils/useCompactDashboard.js`:
+
+- **From 921px**: a collapsible sidebar with the logo, a top bar, wide pages
+  with underline tabs and flat card grids.
+- **Below**: a top bar and five tabs along the bottom edge, one column, and
+  sheets from the bottom instead of menus and centred dialogs.
 
 ```
 Dial: ENERGY 1 / RHYTHM 2 / MOTION 1
@@ -36,9 +50,10 @@ surfaces on hairline rules.
   sites of the public feed (pinned first), each opening the live site. No
   drawn product mock-ups. The 404 keeps its Spider-Verse print effect and
   palette: the owner asked for it by name.
-- **App** (home, community, favorites, search, profile, settings, admin):
-  home is an Ecosystem Index (your latest project, then the public feed by
-  category); lists of sites are a Portfolio Grid.
+- **App** (home, my sites, explore, blocks, favorites, search, profile,
+  settings, admin): the shell above. Home is your recent projects beside a
+  large preview of the chosen one; lists of sites are flat cards whose picture
+  opens a large preview.
 - **Viewer** (site preview top bar, public profile): chrome only; the site
   inside `[data-public-site-canvas]` is never styled by this system.
 
@@ -48,7 +63,8 @@ One brand colour. Neutrals do the rest.
 
 | Token | Light | Dark | Why |
 |---|---|---|---|
-| `--studio-accent-fill` | `#3358d4` | `#3e63dd` | Studio Indigo for the single primary CTA per screen, active tab underlines, and focus. |
+| `--studio-accent-fill` | `#3358d4` | `#a7bdff` | The primary button and the underline of the active tab. |
+| `--studio-on-fill` | `#ffffff` | `#191d2c` | The words on that button: dark on the pale fill of the dark theme. |
 | `--studio-accent-text` | `#3a5bc7` | `#9eb1ff` | Links and active sidebar/nav accents with AA contrast. |
 | `--studio-accent-soft` | `#edf2fe` | `#182449` | Quiet tint for the selected sidebar item and selected project row. |
 | `--studio-shell` / `--studio-panel` | `#fcfcfd` / `#f9f9fb` | `#111113` / `#18191b` | Crisp light workspace canvas + subtle sidebar rail; dark lifted off `#000`. |
@@ -65,7 +81,8 @@ the studio palette; they mark real state only.
 
 Where the accent may appear: the primary action on a screen, focus, text
 links, and the selection frame. Where you are (active nav item, active tab,
-selected filter) is shown in ink, not in the accent.
+selected filter) is shown in ink; only the navigation's active item is in the
+accent.
 
 ## Typography
 
@@ -76,25 +93,27 @@ selected filter) is shown in ink, not in the accent.
   tool lives on, with aligned figures (`tabular-nums` on numbers).
 - Headings are always roman, never italic. No uppercase labels with wide
   tracking; labels are sentence case at reading size.
-- Both faces are loaded from Google Fonts with the Latin Extended subset
-  (Turkish glyphs verified).
+- The spotlight's title on Explore, and nothing else: **Newsreader** 400
+  (`src/ui/fonts/`).
+- All faces are served from the app itself, with the Latin Extended subset.
 
 ## Shape and depth
 
-- Radii: controls 8px, cards 12px, dialogs 16px. Round only for avatars and
-  status chips.
+- Radii: controls 6 to 8px, cards 9px, dialogs 12px (18px on top of a phone's
+  sheet). Round only for avatars and status dots.
 - Cards sit flat on a 1px rule. Shadow is for what floats over the page:
   menus and dialogs.
 - Blur: only the sticky header (content scrolls under it) and dialog
   backdrops.
 
-## Identity motif
+## Dialogs
 
-The editor's selection frame: a square hairline in the accent with four
-corner handles. It appears on hover (fine pointers) and keyboard focus of
-things that are yours to open and change (the latest project on home, your
-project cards on the profile), and nowhere else. It ties every screen to the
-act of editing. Class: `.sb-frame`.
+`StudioDialog` for everything on the dashboard: a centred panel on a desktop,
+a sheet on a phone. One opened from another takes its place, so there is only
+ever one panel and one dimming. An error is said inside the dialog that caused
+it, beside the control it is about; the page's own notice is behind it. A phone
+opens a dialog on its close button (a search on its field), so that the
+keyboard does not cover it.
 
 ## Motion
 
@@ -113,7 +132,7 @@ browser default `ease`. `prefers-reduced-motion` turns the rest off.
 
 ## CTA voice
 
-- Primary: solid accent fill, 8px radius, no shadow, no gradient. One per
+- Primary: solid accent fill, 6 to 8px radius, no shadow, no gradient. One per
   screen.
 - Secondary: raised surface with a strong hairline.
 - Destructive and approve actions in admin: outlined in the status colour.
@@ -125,13 +144,13 @@ browser default `ease`. `prefers-reduced-motion` turns the rest off.
 - Numbers shown are real (site counts, views, favourites from the API) or
   not shown. Loading shows `…`.
 - No em dash in interface text.
-- No emoji as icons. Icons come from `components/icons.jsx` and must name
-  their content; a generic sparkle does not.
+- No emoji as icons. On the dashboard they come from
+  `components/dashboard/StudioIcon.jsx`, elsewhere from `components/icons.jsx`.
 
 ## What screens must share
 
 The wordmark and logo mark, the accent and where it goes, both typefaces,
-the CTA voice, the radii, the figures style for numbers (`.dashboard-figure`).
+the CTA voice, the radii.
 
 ## What screens may differ on
 
@@ -150,6 +169,7 @@ has a proof column.
   --studio-accent-fill-hover: #2c4ec0;
   --studio-accent-text: #3a5bc7;
   --studio-accent-soft: #edf2fe;
+  --studio-on-fill: #ffffff;
   --studio-on-accent: #ffffff;
   --studio-shell: #fcfcfd;
   --studio-panel: #f9f9fb;

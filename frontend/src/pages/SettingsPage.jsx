@@ -1,12 +1,11 @@
-import '../ui/admin-design.css'
-import { useCompactDashboard } from '../utils/useCompactDashboard.js'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { getSettings, updateSettings } from '../api/admin.js'
 import { apiError } from '../utils/errors.js'
-import { useGoBack } from '../utils/useGoBack.js'
-import LanguageSwitcher from '../components/LanguageSwitcher.jsx'
-import { BrandLogoMark } from '../components/dashboard/DashboardHeader.jsx'
+import StudioIcon from '../components/dashboard/StudioIcon.jsx'
+import StudioShell from '../components/dashboard/StudioShell.jsx'
+import { ErrorBox } from '../components/admin/adminUi.jsx'
+import '../ui/admin.css'
 import AdminAiSettings from '../components/admin/AdminAiSettings.jsx'
 import { useLanguage } from '../i18n/useLanguage.js'
 import { useDocumentTitle } from '../utils/useDocumentTitle.js'
@@ -34,11 +33,7 @@ function Field({ label, hint, children }) {
 
 export default function SettingsPage() {
   const { t } = useLanguage()
-  // Phones and tablets get the compact dashboard's palette and spacing; desktops
-  // keep the original (utils/useCompactDashboard.js).
-  const compact = useCompactDashboard()
   useDocumentTitle(t('Settings'))
-  const goBack = useGoBack('/admin')
   const [data, setData] = useState(null) // null = loading; the masked GET payload
   const [form, setForm] = useState({})   // editable text fields
   const [secrets, setSecrets] = useState({ recaptcha_secret_key: '', email_host_password: '' })
@@ -91,32 +86,16 @@ export default function SettingsPage() {
   const secretPlaceholder = (isSet) => (isSet ? t('•••••••• (configured; type to replace)') : t('Not set'))
 
   return (
-    <div className={`studio-theme-surface min-h-screen bg-[var(--studio-shell)] text-[var(--studio-text)] ${compact ? 'workspace-page workspace-admin-page' : ''}`}>
-      <header className={`${compact ? 'dashboard-header dashboard-compact ' : ''}sticky top-0 z-10 border-b border-[var(--studio-border)] bg-[color-mix(in_srgb,var(--studio-panel-raised)_92%,transparent)] backdrop-blur`}>
-        <div className="mx-auto flex max-w-3xl items-center justify-between px-6 py-3">
-          <div className="flex items-center gap-2.5">
-            <Link to="/" title={t('Sitebuilder home')} aria-label={t('Sitebuilder home')} className="dashboard-brand shrink-0">
-              <BrandLogoMark size={28} />
-            </Link>
-            <button type="button" onClick={goBack} className="text-sm font-medium text-[var(--studio-text-muted)] hover:text-[var(--studio-text)]">
-              &larr; {t('Back')}
-            </button>
-          </div>
-          <div className="flex items-center gap-3">
-            <LanguageSwitcher />
-          </div>
-        </div>
-      </header>
-
-      <main className={`${compact ? 'workspace-admin-main ' : ''}mx-auto max-w-3xl px-6 py-10`}>
-        <h1 className="text-2xl font-semibold text-[var(--studio-text)]">{t('Server settings')}</h1>
+    <StudioShell current="admin" id="settings-main">
+      <section className="st-manage st-admin st-admin-settings" aria-labelledby="settings-heading">
+        <Link to="/admin" className="st-textbtn st-admin-back"><StudioIcon name="left" size={15} /> {t('Admin')}</Link>
+        <div className="st-row st-section-title"><h1 id="settings-heading">{t('Server settings')}</h1></div>
+        <div className="st-plain">
         <p className="mb-6 mt-1 text-sm text-[var(--studio-text-muted)]">
           {t("Configure the AI assistant, Google sign-in, reCAPTCHA and email here instead of editing the server's env file. A blank field falls back to the server environment. Infrastructure (secret key, database, allowed hosts) stays in env by design.")}
         </p>
 
-        {error && (
-          <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>
-        )}
+        {error && <div className="mb-4"><ErrorBox message={error} /></div>}
 
         {data === null && !error ? (
           <p className="text-sm text-[var(--studio-text-muted)]">{t('Loading…')}</p>
@@ -125,14 +104,14 @@ export default function SettingsPage() {
           {/* Saves switch by switch, on its own: outside the form below. */}
           <AdminAiSettings data={data} onSaved={setData} />
           <form onSubmit={onSave} className="space-y-6">
-            <section className="ms-card space-y-4 p-6">
+            <section className="st-panel-card space-y-4 p-5">
               <h2 className="text-base font-semibold text-[var(--studio-text)]">{t('Google sign-in')}</h2>
               <Field label={t('OAuth Client ID')} hint={t('From Google Cloud Console → Credentials → OAuth client (Web). Leave blank to disable Google sign-in.')}>
                 <input className={input} value={form.google_oauth_client_id} onChange={(e) => set('google_oauth_client_id', e.target.value)} placeholder="1234-abc.apps.googleusercontent.com" />
               </Field>
             </section>
 
-            <section className="ms-card space-y-4 p-6">
+            <section className="st-panel-card space-y-4 p-5">
               <h2 className="text-base font-semibold text-[var(--studio-text)]">{t(`reCAPTCHA ("I'm not a robot")`)}</h2>
               <Field label={t('Site key (public)')}>
                 <input className={input} value={form.recaptcha_site_key} onChange={(e) => set('recaptcha_site_key', e.target.value)} placeholder={t('6Lxxxx… (shown to visitors)')} />
@@ -142,7 +121,7 @@ export default function SettingsPage() {
               </Field>
             </section>
 
-            <section className="ms-card space-y-4 p-6">
+            <section className="st-panel-card space-y-4 p-5">
               <h2 className="text-base font-semibold text-[var(--studio-text)]">{t('Email (SMTP)')}</h2>
               <p className="-mt-2 text-xs text-[var(--studio-text-faint)]">{t('Powers the password-reset email. With no host, the server prints the email (and reset link) to its console.')}</p>
               <div className="grid gap-4 sm:grid-cols-2">
@@ -160,7 +139,7 @@ export default function SettingsPage() {
               </label>
             </section>
 
-            <section className="ms-card space-y-4 p-6">
+            <section className="st-panel-card space-y-4 p-5">
               <h2 className="text-base font-semibold text-[var(--studio-text)]">{t('General')}</h2>
               <Field label={t('Frontend URL')} hint={t('Used to build links in emails (e.g. the password-reset link). Set to your public site origin.')}>
                 <input className={input} value={form.frontend_url} onChange={(e) => set('frontend_url', e.target.value)} placeholder="https://builder.example.com" />
@@ -168,7 +147,7 @@ export default function SettingsPage() {
             </section>
 
             <div className="flex items-center gap-3">
-              <button type="submit" disabled={saving} className="ms-btn ms-btn-primary px-6 py-2.5">
+              <button type="submit" disabled={saving} className="st-btn st-primary">
                 {saving ? t('Saving…') : t('Save settings')}
               </button>
               {saved && <span className="text-sm font-medium text-[var(--studio-success)]">{t('Saved. Changes are live immediately.')}</span>}
@@ -176,7 +155,8 @@ export default function SettingsPage() {
           </form>
           </div>
         ) : null}
-      </main>
-    </div>
+        </div>
+      </section>
+    </StudioShell>
   )
 }

@@ -10,31 +10,28 @@
 // not be the place that assumption is tested — a preview should never be able
 // to run something the library was supposed to have refused.
 
-import { useEffect, useId, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
-import DashboardHeader from '../components/dashboard/DashboardHeader.jsx'
-import UseComponentDialog from '../components/community/UseComponentDialog.jsx'
-import ReportComponentDialog from '../components/community/ReportComponentDialog.jsx'
-import ComponentPreviewDialog from '../components/community/ComponentPreviewDialog.jsx'
-import DashboardSearch from '../components/dashboard/DashboardSearch.jsx'
-import { useEscapeToClose } from '../ui/useEscapeToClose.js'
-import { closeWhenFocusLeaves } from '../ui/closeWhenFocusLeaves.js'
-import { useCompactDashboard } from '../utils/useCompactDashboard.js'
-import '../ui/community-design.css'
-import '../ui/studio-pages.css'
-import { ArrowRightIcon, BanIcon, FlagIcon, GlobeIcon, LayersIcon, MoreHorizontalIcon, TrashIcon } from '../components/icons.jsx'
+import { useEffect, useId, useState } from 'react'
 import {
-  listComponents,
   countComponentView,
-  withdrawComponent,
+  listComponents,
   setComponentVisibility,
+  withdrawComponent,
 } from '../api/community.js'
-import { sharedBlockHtml } from '../utils/componentExport.js'
-import { STATIC_HTML_SANDBOX } from '../utils/htmlRuntime.js'
-import { useAuthStore } from '../store/authStore.js'
+import BlockThumbnail from '../components/community/BlockThumbnail.jsx'
+import ComponentPreviewDialog from '../components/community/ComponentPreviewDialog.jsx'
+import ReportComponentDialog from '../components/community/ReportComponentDialog.jsx'
+import UseComponentDialog from '../components/community/UseComponentDialog.jsx'
+import { dialogOrigin } from '../utils/dialogOrigin.js'
+import StudioIcon from '../components/dashboard/StudioIcon.jsx'
+import StudioShell from '../components/dashboard/StudioShell.jsx'
+import {
+  EmptyState, ExploreTabs, LoadingCards, Notice, SearchField, SelectBox, Tabs,
+} from '../components/dashboard/studioParts.jsx'
 import { useLanguage } from '../i18n/useLanguage.js'
-import { useDocumentTitle } from '../utils/useDocumentTitle.js'
+import { useAuthStore } from '../store/authStore.js'
 import { apiError } from '../utils/errors.js'
+import { useCompactDashboard } from '../utils/useCompactDashboard.js'
+import { useDocumentTitle } from '../utils/useDocumentTitle.js'
 
 const CATEGORIES = [
   ['', 'All'],
@@ -46,42 +43,20 @@ const CATEGORIES = [
   ['other', 'Other'],
 ]
 
+function CardAction({ name, label, size = 15, describedBy, onClick }) {
+  return (
+    <button type="button" className="st-iconbtn" aria-label={label} title={label} aria-describedby={describedBy} onClick={onClick}>
+      <StudioIcon name={name} size={size} />
+    </button>
+  )
+}
+
 // One card = one real component, rendered in isolation at a readable size.
-function ComponentCard({ component, onUse, onWithdraw, onReport, onPreview, onVisibility, mine, compact, t }) {
+function ComponentCard({ component, onUse, onWithdraw, onReport, onPreview, onVisibility, mine }) {
+  const { t } = useLanguage()
   const isPrivate = component.visibility === 'private'
   // Every card has the same buttons: each one names its block as well.
   const titleId = useId()
-  const menuId = useId()
-  const [menuOpen, setMenuOpen] = useState(false)
-  const menuRootRef = useRef(null)
-  const menuRef = useRef(null)
-  useEscapeToClose(menuOpen, () => setMenuOpen(false))
-
-  useEffect(() => {
-    if (!menuOpen) return undefined
-    menuRef.current?.querySelector('button')?.focus()
-    const dismissOutside = (event) => {
-      if (!menuRootRef.current?.contains(event.target)) setMenuOpen(false)
-    }
-    document.addEventListener('pointerdown', dismissOutside)
-    return () => document.removeEventListener('pointerdown', dismissOutside)
-  }, [menuOpen])
-
-  function runAction(action) {
-    setMenuOpen(false)
-    action()
-  }
-
-  function onMenuKeyDown(event) {
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
-    const actions = [...menuRef.current.querySelectorAll('button:not(:disabled)')]
-    if (!actions.length) return
-    event.preventDefault()
-    const current = actions.indexOf(document.activeElement)
-    const next = event.key === 'Home' ? 0 : event.key === 'End' ? actions.length - 1
-      : (current + (event.key === 'ArrowDown' ? 1 : -1) + actions.length) % actions.length
-    actions[next].focus()
-  }
 
   useEffect(() => {
     // Counted once per card that actually appears, and by POST — a render or a
@@ -90,136 +65,46 @@ function ComponentCard({ component, onUse, onWithdraw, onReport, onPreview, onVi
     if (!isPrivate) countComponentView(component.id)
   }, [component.id, isPrivate])
 
-  // Same card chrome as an Explore site card: this is a library of things to
-  // take, and it should read like the rest of the app's libraries.
   return (
-    <article className={compact ? 'dashboard-site-card community-card' : 'dashboard-site-card'} aria-labelledby={titleId}>
+    <article className="st-tile" aria-labelledby={titleId}>
+      {/* Said on the card, because "is this one out there?" is the question
+          you ask about your own shelf. */}
+      {isPrivate && <span className="st-private-tag">{t('Private')}</span>}
       {/* The whole preview is the button — clicking the picture is what people
           try first. The frame itself takes no pointer events, so the click
           lands here instead of disappearing into the iframe. */}
-      <div className="dashboard-site-card-media">
-        <div className="dashboard-site-card-preview relative block overflow-hidden bg-[var(--studio-panel-raised)]">
-          <iframe
-            title={component.title}
-            srcDoc={`<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0;padding:14px;font-family:system-ui}</style></head><body>${sharedBlockHtml(component)}</body></html>`}
-            sandbox={STATIC_HTML_SANDBOX}
-            loading="lazy"
-            className="pointer-events-none block h-44 w-full border-0"
-          />
-          <button
-            type="button"
-            onClick={() => onPreview(component)}
-            aria-label={t('Preview {title}', { title: component.title })}
-            className="absolute inset-0 border-0 bg-transparent transition hover:bg-[color-mix(in_srgb,var(--studio-accent)_10%,transparent)]"
-          />
-        </div>
-        {/* Said on the card, because "is this one out there?" is the question
-            you ask about your own shelf. */}
-        {isPrivate && (
-          <span className="absolute right-3 top-3 z-[2] rounded-full border border-[var(--studio-border)] bg-[var(--studio-panel-raised)] px-2 py-0.5 text-[11px] font-semibold text-[var(--studio-text-muted)]">
-            {t('Private')}
-          </span>
-        )}
-      </div>
-
-      <div className="dashboard-site-card-body">
-        <h3 id={titleId} className="truncate text-base font-semibold text-[var(--studio-text)]">{component.title}</h3>
-        {component.description && (
-          <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[var(--studio-text-muted)]">{component.description}</p>
-        )}
-        <div className="dashboard-site-card-byline">
-          <span className="truncate text-xs font-medium text-[var(--studio-text-muted)]">
-            {component.author_display_name || component.author_username || t('Unknown')}
-          </span>
-          <div className="dashboard-site-card-metrics">
-            <span>{t('{count} uses', { count: component.use_count })}</span>
-          </div>
-        </div>
-
-        {/* The compact card keeps one action in view and the rest in a menu;
-            the desktop card shows them all as before. */}
-        {compact ? (
-          <div className="community-card-actions">
-            <button type="button" onClick={() => onUse(component)} aria-describedby={titleId} className="community-card-use">
-              {t('Use this')} <ArrowRightIcon size={14} />
-            </button>
-            <div ref={menuRootRef} className="community-card-menu-root" onBlur={(event) => closeWhenFocusLeaves(event.currentTarget, () => setMenuOpen(false))}>
-              <button type="button" aria-label={t('More actions')} aria-describedby={titleId} aria-haspopup="menu"
-                aria-expanded={menuOpen} aria-controls={menuOpen ? menuId : undefined}
-                onKeyDown={(event) => { if (event.key === 'ArrowDown') { event.preventDefault(); setMenuOpen(true) } }}
-                onClick={() => setMenuOpen((open) => !open)} className="community-card-more">
-                <MoreHorizontalIcon size={18} />
-              </button>
-              {menuOpen && (
-                <div ref={menuRef} id={menuId} role="menu" aria-label={t('More actions')} aria-describedby={titleId}
-                  className="community-card-menu" onKeyDown={onMenuKeyDown}>
-                  {mine ? (
-                    <>
-                      <button type="button" role="menuitem" aria-describedby={titleId}
-                        onClick={() => runAction(() => onVisibility(component, isPrivate ? 'public' : 'private'))}>
-                        {isPrivate ? <GlobeIcon size={15} /> : <BanIcon size={15} />}
-                        {isPrivate ? t('Make public') : t('Make private')}
-                      </button>
-                      <button type="button" role="menuitem" aria-describedby={titleId} className="community-card-withdraw"
-                        onClick={() => runAction(() => onWithdraw(component))}>
-                        <TrashIcon size={15} /> {t('Withdraw')}
-                      </button>
-                    </>
-                  ) : (
-                    <button type="button" role="menuitem" aria-describedby={titleId}
-                      onClick={() => runAction(() => onReport(component))}>
-                      <FlagIcon size={15} /> {t('Report this block')}
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        ) : (
-          <div className="dashboard-site-card-actions">
-            {/* The owner's two management actions are icons: three labelled
-                buttons wrapped the row onto a second line on every card. */}
+      <button
+        type="button"
+        className="st-cover"
+        aria-label={t('Preview {title}', { title: component.title })}
+        onClick={(event) => onPreview(component, dialogOrigin(event.currentTarget))}
+      >
+        <BlockThumbnail component={component} />
+      </button>
+      <div className="st-tileinfo">
+        <div className="st-tiletitle">
+          <h3 id={titleId}>{component.title}</h3>
+          <div className="st-row st-card-actions">
             {mine ? (
               <>
-                <button
-                  type="button"
+                <CardAction
+                  name={isPrivate ? 'globe' : 'lock'}
+                  label={isPrivate ? t('Make public') : t('Make private')}
+                  describedBy={titleId}
                   onClick={() => onVisibility(component, isPrivate ? 'public' : 'private')}
-                  title={isPrivate ? t('Make public') : t('Make private')}
-                  aria-label={isPrivate ? t('Make public') : t('Make private')}
-                  aria-describedby={titleId}
-                  className="dashboard-site-card-remix"
-                >
-                  {isPrivate ? <GlobeIcon size={13} /> : <BanIcon size={13} />}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onWithdraw(component)}
-                  title={t('Withdraw')}
-                  aria-label={t('Withdraw')}
-                  aria-describedby={titleId}
-                  className="dashboard-site-card-remix"
-                >
-                  <TrashIcon size={13} />
-                </button>
+                />
+                <CardAction name="trash" label={t('Withdraw')} describedBy={titleId} onClick={() => onWithdraw(component)} />
               </>
             ) : (
-              <button
-                type="button"
-                onClick={() => onReport(component)}
-                title={t('Report this block')}
-                aria-label={t('Report this block')}
-                  aria-describedby={titleId}
-                className="dashboard-site-card-remix"
-              >
-                <FlagIcon size={13} />
-              </button>
+              <CardAction name="flag" label={t('Report this block')} describedBy={titleId} onClick={(event) => onReport(component, dialogOrigin(event.currentTarget))} />
             )}
-            <button type="button" onClick={() => onUse(component)} aria-describedby={titleId} className="dashboard-site-card-open">
-              <span>{t('Use this')}</span>
-              <span className="dashboard-site-card-open-icon"><ArrowRightIcon size={13} /></span>
-            </button>
+            <CardAction name="plus" size={16} label={t('Use this')} describedBy={titleId} onClick={(event) => onUse(component, dialogOrigin(event.currentTarget))} />
           </div>
-        )}
+        </div>
+        <div className="st-subline">
+          {component.description
+            || `${component.author_display_name || component.author_username || t('Unknown')} · ${t('{count} uses', { count: component.use_count })}`}
+        </div>
       </div>
     </article>
   )
@@ -290,146 +175,115 @@ export default function CommunityPage() {
       : rows.filter((row) => row.id !== component.id || visibility === 'public')))
   }
 
+  const isMine = (component) => !!user && component.author_id === user.id
+  const categories = CATEGORIES.map(([value, label]) => [value, t(label)])
+  const search = <SearchField value={query} onChange={setQuery} label={t('Search blocks…')} />
+  const scopeSwitch = (
+    <div className="st-scope-switch" role="group" aria-label={t('Block library')}>
+      {[['', 'Community'], ['mine', 'My blocks']].map(([value, label]) => (
+        <button
+          key={value || 'all'}
+          type="button"
+          onClick={() => setScope(value)}
+          aria-pressed={scope === value}
+          className={scope === value ? 'st-on' : undefined}
+        >
+          {t(label)}
+        </button>
+      ))}
+    </div>
+  )
+  const badge = <span className="st-dev-badge">{t('In development')}</span>
+
   return (
-    <div className="dashboard-page">
-      <a href="#community-main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-[var(--studio-panel-raised)] focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-[var(--studio-accent-hover)] focus:shadow-lg">
-        {t('Skip to content')}
-      </a>
-      <DashboardHeader current="community" />
-
-      <main id="community-main" className={compact ? 'studio-mobile-main' : 'studio-main'}>
-        <section aria-labelledby="blocks-heading">
-          <div className={compact ? 'studio-mobile-head' : 'studio-page-head'}>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h1 id="blocks-heading">{scope === 'mine' ? t('My blocks') : t('Community blocks')}</h1>
-                <span className="rounded border border-[var(--studio-border-strong)] px-2 py-0.5 text-[11px] font-medium text-[var(--studio-text-muted)]">
-                  {t('In development')}
-                </span>
+    <>
+      <StudioShell current="community" id="community-main">
+        <section className={compact ? 'st-phone-explore st-phone-blocks' : undefined} aria-labelledby="blocks-heading">
+          {compact ? (
+            <>
+              <div className="st-phone-title"><h1 id="blocks-heading">{t('Explore')}</h1><ExploreTabs current="community" /></div>
+              <div className="st-row st-phone-scope">{scopeSwitch}</div>
+              <div className="st-phone-search">{search}</div>
+              <div className="st-phone-filters">
+                <SelectBox
+                  icon="filter"
+                  label={t('Block categories')}
+                  value={category}
+                  options={[['', t('All categories')], ...categories.slice(1)]}
+                  onChange={setCategory}
+                />
               </div>
-              {!compact && (
-                <p>
-                  {scope === 'mine'
-                    ? t('Everything you shared, public and private.')
-                    : t('Blocks other people made, ready to drop into a site of your own.')}
-                </p>
-              )}
-            </div>
-            <div className="studio-head-actions">
-              {compact && (
-                <div className="studio-scope-switch" role="navigation" aria-label={t('Community')}>
-                  <Link to="/explore">{t('Explore')}</Link>
-                  <span aria-current="page" className="studio-scope-active">{t('Blocks')}</span>
+            </>
+          ) : (
+            <>
+              <div className="st-row st-section-title">
+                <div className="st-row">
+                  <h1 id="blocks-heading">{scope === 'mine' ? t('My blocks') : t('Community blocks')}</h1>
+                  {badge}
                 </div>
-              )}
-              <div role="group" aria-label={t('Block library')} className="studio-scope-switch">
-                {[['', 'Community'], ['mine', 'My blocks']].map(([value, label]) => (
-                  <button
-                    key={value || 'all'}
-                    type="button"
-                    onClick={() => setScope(value)}
-                    aria-pressed={scope === value}
-                  >
-                    {t(label)}
-                  </button>
-                ))}
+                <div className="st-spacer" />
+                {scopeSwitch}
               </div>
-            </div>
-          </div>
-
-          <div className="studio-tools-bar">
-            <div className="studio-tab-rail" role="group" aria-label={t('Block categories')}>
-              {CATEGORIES.map(([value, label]) => (
-                <button
-                  key={value || 'all'}
-                  type="button"
-                  onClick={() => setCategory(value)}
-                  aria-pressed={category === value}
-                  className="studio-tab-btn"
-                >
-                  {t(label)}
-                </button>
-              ))}
-            </div>
-            <div className="studio-tools-right">
-              <DashboardSearch
-                value={query}
-                onChange={setQuery}
-                label={t('Search blocks…')}
-                placeholder={t('Search blocks…')}
-                className={compact ? 'w-full' : 'w-56'}
-              />
-            </div>
-          </div>
-
-          {error && <p role="alert" className="studio-status-danger mb-4 rounded-[var(--studio-radius)] border px-4 py-3 text-sm">{error}</p>}
-          {actionError && <p role="alert" className="studio-status-danger mb-4 rounded-[var(--studio-radius)] border px-4 py-3 text-sm">{actionError}</p>}
-
-          {loading ? (
-            <div role="status" aria-label={t('Loading…')} className="studio-card-grid">
-              {[0, 1, 2].map((item) => (
-                <div key={item} className="dashboard-site-card">
-                  <div className="dashboard-site-card-media"><div className="h-44 rounded-[9px] bg-[var(--studio-control)]" /></div>
-                  <div className="dashboard-site-card-body">
-                    <div className="h-4 w-2/3 rounded bg-[var(--studio-control)]" />
-                    <div className="mt-3 h-3 w-1/2 rounded bg-[var(--studio-control)]" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : error ? null : items.length === 0 ? (
-            <div className="dashboard-section-card border-dashed py-16 text-center">
-              <div className="mx-auto mb-3 grid place-items-center text-[var(--studio-text-faint)]">
-                <LayersIcon size={24} />
-              </div>
-              <p className="font-medium text-[var(--studio-text)]">{t('Nothing here yet.')}</p>
-              <p className="mt-1 text-sm text-[var(--studio-text-muted)]">
+              <p className="st-lead">
                 {scope === 'mine'
-                  ? t('Blocks you share, public or private, land here.')
-                  : t('Share a block from one of your own sites to start the library.')}
+                  ? t('Everything you shared, public and private.')
+                  : t('Blocks other people made, ready to drop into a site of your own.')}
               </p>
+              <div className="st-tools">
+                <Tabs label={t('Block categories')} options={categories} value={category} onChange={setCategory} />
+                <div className="st-toolsright">{search}</div>
+              </div>
+            </>
+          )}
+
+          {error && <Notice>{error}</Notice>}
+          {actionError && <Notice>{actionError}</Notice>}
+
+          {loading ? <LoadingCards /> : error ? null : items.length === 0 ? (
+            <EmptyState
+              icon="blocks"
+              title={t('Nothing here yet.')}
+              text={scope === 'mine'
+                ? t('Blocks you share, public or private, land here.')
+                : t('Share a block from one of your own sites to start the library.')}
+            >
               {(query || category) && (
-                <button
-                  type="button"
-                  onClick={() => { setQuery(''); setCategory('') }}
-                  className="studio-btn studio-btn-secondary mt-4 min-h-9 px-4"
-                >
+                <button type="button" className="st-btn st-outline" onClick={() => { setQuery(''); setCategory('') }}>
                   {t('Clear filters')}
                 </button>
               )}
-            </div>
+            </EmptyState>
           ) : (
-            <div className="studio-card-grid">
+            <div className="st-cards">
               {items.map((component) => (
                 <ComponentCard
                   key={component.id}
                   component={component}
-                  onUse={setUsing}
+                  onUse={(target, origin) => setUsing({ component: target, origin })}
                   onWithdraw={withdraw}
-                  onReport={setReporting}
-                  onPreview={setPreviewing}
+                  onReport={(target, origin) => setReporting({ component: target, origin })}
+                  onPreview={(target, origin) => setPreviewing({ component: target, origin })}
                   onVisibility={changeVisibility}
-                  mine={!!user && component.author_id === user.id}
-                  compact={compact}
-                  t={t}
+                  mine={isMine(component)}
                 />
               ))}
             </div>
           )}
         </section>
-      </main>
+      </StudioShell>
 
       {previewing && (
         <ComponentPreviewDialog
-          component={previewing}
-          mine={!!user && previewing.author_id === user.id}
+          component={previewing.component}
+          origin={previewing.origin}
+          mine={isMine(previewing.component)}
           onClose={() => setPreviewing(null)}
-          onUse={(component) => { setPreviewing(null); setUsing(component) }}
-          onReport={(component) => { setPreviewing(null); setReporting(component) }}
+          onUse={(component) => { setPreviewing(null); setUsing({ component, origin: previewing.origin }) }}
+          onReport={(component) => { setPreviewing(null); setReporting({ component, origin: previewing.origin }) }}
         />
       )}
-      {using && <UseComponentDialog component={using} onClose={() => setUsing(null)} />}
-      {reporting && <ReportComponentDialog component={reporting} onClose={() => setReporting(null)} />}
-    </div>
+      {using && <UseComponentDialog {...using} onClose={() => setUsing(null)} />}
+      {reporting && <ReportComponentDialog {...reporting} onClose={() => setReporting(null)} />}
+    </>
   )
 }

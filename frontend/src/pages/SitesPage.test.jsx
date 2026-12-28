@@ -3,7 +3,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { deleteSite, listSites } from '../api/sites.js'
+import { deleteSite, listSites, patchSite } from '../api/sites.js'
 import LanguageProvider from '../i18n/LanguageProvider.jsx'
 import { useAuthStore } from '../store/authStore.js'
 import SitesPage from './SitesPage.jsx'
@@ -13,6 +13,7 @@ vi.mock('../api/sites.js', () => ({
   deleteSite: vi.fn(),
   cloneSite: vi.fn(),
   getSite: vi.fn(),
+  patchSite: vi.fn(),
 }))
 vi.mock('../components/dashboard/DashboardHeader.jsx', () => ({ default: () => <header>Dashboard</header> }))
 vi.mock('../components/dashboard/SitePreview.jsx', () => ({ default: () => <div /> }))
@@ -47,38 +48,37 @@ afterEach(() => {
 })
 
 describe('My sites filters', () => {
-  it('counts each status and shows only the chosen one', async () => {
+  it('shows only the chosen status', async () => {
     renderPage()
     const filters = await screen.findByRole('group', { name: 'Filter projects' })
-    expect(within(filters).getByRole('button', { name: 'All 3' })).toHaveAttribute('aria-pressed', 'true')
-    expect(within(filters).getByRole('button', { name: 'Published 1' })).toBeInTheDocument()
-    // Nothing is pinned, so there is no empty Pinned filter to choose.
-    expect(within(filters).queryByRole('button', { name: /^Pinned/ })).toBeNull()
+    expect(within(filters).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true')
 
-    fireEvent.click(within(filters).getByRole('button', { name: 'Drafts 2' }))
+    fireEvent.click(within(filters).getByRole('button', { name: 'Drafts' }))
 
-    expect(within(filters).getByRole('button', { name: 'Drafts 2' })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(filters).getByRole('button', { name: 'Drafts' })).toHaveAttribute('aria-pressed', 'true')
     expect(cardTitles()).toEqual(['Atelier', 'Clinic'])
   })
 
   it('says why a filter came up empty and leads back to every site', async () => {
     vi.mocked(listSites).mockResolvedValue([bakery])
     renderPage()
-    fireEvent.click(await screen.findByRole('button', { name: 'Drafts 0' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Drafts' }))
 
-    expect(screen.getByText('Every site of yours is published.')).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { level: 3 })).toBeNull()
+    expect(screen.getByRole('heading', { level: 3, name: 'Every site of yours is published.' })).toBeInTheDocument()
+    expect(screen.queryByRole('article')).toBeNull()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Show all sites' }))
-    expect(screen.getByRole('button', { name: 'All 1' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true')
     expect(cardTitles()).toEqual(['Bakery'])
   })
 
   it('puts a pinned site first and offers the Pinned filter', async () => {
     localStorage.setItem('pwb_pinned_projects', JSON.stringify([3]))
     renderPage()
-    expect(await screen.findByRole('button', { name: 'Pinned 1' })).toBeInTheDocument()
+    const pinned = await screen.findByRole('button', { name: 'Pinned projects' })
     expect(cardTitles()).toEqual(['Clinic', 'Atelier', 'Bakery'])
+    fireEvent.click(pinned)
+    expect(cardTitles()).toEqual(['Clinic'])
   })
 })
 
@@ -98,7 +98,7 @@ describe('My sites order', () => {
 describe('My sites creation', () => {
   it('opens the new-site wizard from the header action', async () => {
     renderPage()
-    const trigger = await screen.findByRole('button', { name: 'Create new site' })
+    const trigger = await screen.findByRole('button', { name: 'New site' })
     fireEvent.click(trigger)
     expect(screen.getByRole('dialog', { name: 'Create a site' })).toBeInTheDocument()
   })
@@ -107,7 +107,7 @@ describe('My sites creation', () => {
     useAuthStore.setState({ user: { id: 101, username: 'guest-1', is_guest: true }, token: 'guest-session' })
     renderPage()
     await screen.findByRole('group', { name: 'Filter projects' })
-    fireEvent.click(screen.getByRole('button', { name: 'Create new site' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New site' }))
 
     expect(screen.getByRole('dialog', { name: 'An account is needed' })).toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: 'Create a site' })).toBeNull()
@@ -160,27 +160,66 @@ describe('My sites deletion', () => {
   })
 })
 
+describe('My sites renaming', () => {
+  async function openRename() {
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Project actions: Clinic' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }))
+    const field = screen.getByRole('textbox', { name: 'Site name' })
+    expect(field).toHaveValue('Clinic')
+    fireEvent.change(field, { target: { value: '  Dental clinic ' } })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })) })
+  }
+
+  it('sends only the new title and shows it on the card', async () => {
+    vi.mocked(patchSite).mockReset().mockResolvedValue({ ...clinic, title: 'Dental clinic' })
+    await openRename()
+    expect(patchSite).toHaveBeenCalledExactlyOnceWith(3, { title: 'Dental clinic' })
+    expect(cardTitles()).toEqual(['Atelier', 'Dental clinic', 'Bakery'])
+    expect(screen.queryByRole('dialog', { name: 'Rename' })).toBeNull()
+    // The page's own `st` root is not around it, and its colours come from one.
+    expect(screen.getByText('Site renamed').closest('.st')).not.toBeNull()
+  })
+
+  // On a phone the on-screen keyboard would cover the dialog as it opens.
+  it('opens on its close button on a phone', async () => {
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Project actions: Clinic' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }))
+    expect(within(screen.getByRole('dialog', { name: 'Rename' })).getByRole('button', { name: 'Close' })).toHaveFocus()
+  })
+
+  it('keeps the dialog and the old name when the server refuses', async () => {
+    vi.mocked(patchSite).mockReset().mockRejectedValue({ response: { status: 400, data: { detail: 'Not that name.' } } })
+    await openRename()
+    expect(screen.getByRole('alert')).toHaveTextContent('Not that name.')
+    expect(screen.getByRole('textbox', { name: 'Site name' })).toHaveValue('  Dental clinic ')
+    expect(cardTitles()).toContain('Clinic')
+  })
+})
+
 describe('My sites view preference', () => {
-  it('switches the real cards to a remembered list while keeping search and status filters', async () => {
+  const listHead = () => screen.queryByText('Last edited')
+
+  it('switches the cards to a remembered list while keeping search and status filters', async () => {
     const first = renderPage()
-    await screen.findByRole('heading', { name: 'Atelier', exact: true })
+    await screen.findByRole('article', { name: 'Atelier' })
     expect(screen.getByRole('button', { name: 'Card view' })).toHaveAttribute('aria-pressed', 'true')
+    expect(listHead()).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'List view' }))
     expect(screen.getByRole('button', { name: 'List view' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('article', { name: 'Atelier' })).toHaveClass('owner-site-card-list')
-    fireEvent.click(screen.getByRole('button', { name: 'Drafts 2' }))
+    expect(listHead()).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Drafts' }))
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search your sites…' }), { target: { value: 'Clinic' } })
-    expect(cardTitles()).toEqual(['Clinic'])
+    expect(screen.getAllByRole('article').map((row) => row.getAttribute('aria-label'))).toEqual(['Clinic'])
     fireEvent.click(screen.getByRole('button', { name: 'Card view' }))
     expect(cardTitles()).toEqual(['Clinic'])
-    expect(screen.getByRole('article', { name: 'Clinic' })).not.toHaveClass('owner-site-card-list')
     fireEvent.click(screen.getByRole('button', { name: 'List view' }))
     first.unmount()
 
     renderPage()
     expect(await screen.findByRole('button', { name: 'List view' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('article', { name: 'Atelier' })).toHaveClass('owner-site-card-list')
-    expect(cardTitles()).toEqual(['Atelier', 'Clinic', 'Bakery'])
+    expect(screen.getAllByRole('article').map((row) => row.getAttribute('aria-label'))).toEqual(['Atelier', 'Clinic', 'Bakery'])
   })
 
   it('discards an unknown saved view and still changes views when storage is blocked', async () => {
@@ -201,12 +240,11 @@ describe('My sites view preference', () => {
     renderPage()
     expect(await screen.findByRole('button', { name: 'Card view' })).toHaveAttribute('aria-pressed', 'true')
     fireEvent.click(screen.getByRole('button', { name: 'List view' }))
-    expect(screen.getByRole('article', { name: 'Bakery' })).toHaveClass('owner-site-card-list')
+    expect(listHead()).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'List view' })).toHaveAttribute('aria-pressed', 'true')
   })
 })
 
-// The options sit beside the list on a wide screen and above it on a phone.
 // The page's own title and its main action still come first: on a phone, and
 // to a screen reader reading in order.
 describe('My sites reading order', () => {
@@ -215,7 +253,7 @@ describe('My sites reading order', () => {
     const filters = await screen.findByRole('group', { name: 'Filter projects' })
     for (const first of [
       screen.getByRole('heading', { level: 1, name: 'My sites' }),
-      screen.getByRole('button', { name: 'Create new site' }),
+      screen.getByRole('button', { name: 'New site' }),
     ]) {
       expect(first.compareDocumentPosition(filters) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     }

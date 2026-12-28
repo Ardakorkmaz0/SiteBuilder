@@ -468,8 +468,8 @@ export default function PreviewPage() {
 
   if (status === 'notfound' || status === 'error') {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-2 bg-[var(--studio-control)] text-center">
-        <h1 className="text-xl font-semibold text-[var(--studio-text)]">
+      <div className="flex min-h-screen flex-col items-center justify-center gap-2 bg-[var(--studio-shell)] p-6 text-center">
+        <h1 className="text-2xl font-semibold tracking-[-0.04em] text-[var(--studio-text)]">
           {status === 'notfound' ? t('Site not available') : t('Something went wrong')}
         </h1>
         <p className="text-sm text-[var(--studio-text-muted)]">
@@ -477,7 +477,7 @@ export default function PreviewPage() {
             ? t('This site does not exist or has not been published yet.')
             : t('Please try again later.')}
         </p>
-        <Link to="/" className="mt-2 text-sm text-blue-600 hover:underline">
+        <Link to="/" className="ms-btn ms-btn-primary mt-3">
           {t('Go to the builder')}
         </Link>
       </div>

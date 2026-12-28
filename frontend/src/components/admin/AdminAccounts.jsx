@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { getAccount, listAccounts, setAccountAdmin, signOutAccount, suspendUser } from '../../api/admin.js'
 import { useAuthStore } from '../../store/authStore.js'
 import { apiError } from '../../utils/errors.js'
+import StudioIcon from '../dashboard/StudioIcon.jsx'
 import { useLanguage } from '../../i18n/useLanguage.js'
 import {
   AccountChips,
@@ -61,22 +62,22 @@ export function AccountList({ onOpen }) {
         <Empty title={q ? t('No account matches “{q}”.', { q }) : t('No accounts in this filter.')} />
       ) : (
         <>
-          <div className="hidden overflow-x-auto md:block">
-            <table className="w-full text-left text-sm">
-              <thead className="text-xs text-[var(--studio-text-muted)]">
-                <tr className="border-b border-[var(--studio-border)]">
-                  <th className="py-2 pr-4 font-medium">{t('Account')}</th>
-                  <th className="py-2 pr-4 font-medium">{t('Status')}</th>
-                  <th className="py-2 pr-4 text-right font-medium">{t('Sites')}</th>
-                  <th className="py-2 pr-4 text-right font-medium">{t('Views')}</th>
-                  <th className="py-2 pr-4 font-medium">{t('Joined')}</th>
-                  <th className="py-2 font-medium">{t('Last sign-in')}</th>
+          <div className="hidden overflow-x-auto min-[921px]:block">
+            <table className="st-admin-table">
+              <thead>
+                <tr>
+                  <th>{t('Account')}</th>
+                  <th>{t('Status')}</th>
+                  <th className="text-right">{t('Sites')}</th>
+                  <th className="text-right">{t('Views')}</th>
+                  <th>{t('Joined')}</th>
+                  <th>{t('Last sign-in')}</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((account) => (
-                  <tr key={account.id} className="border-b border-[var(--studio-border)] align-middle">
-                    <td className="py-2 pr-4">
+                  <tr key={account.id}>
+                    <td>
                       <button type="button" onClick={() => onOpen(account.id)} className="flex min-w-0 items-center gap-3 text-left hover:underline">
                         <Avatar url={account.avatar_url} name={account.display_name} size={32} />
                         <span className="min-w-0">
@@ -85,20 +86,20 @@ export function AccountList({ onOpen }) {
                         </span>
                       </button>
                     </td>
-                    <td className="py-2 pr-4"><span className="flex flex-wrap gap-1"><AccountChips account={account} />{account.is_active && !account.is_staff && !account.is_superuser && !account.is_guest && <span className="text-xs text-[var(--studio-text-faint)]">{t('Member')}</span>}</span></td>
-                    <td className="py-2 pr-4 text-right tabular-nums">{formatNumber(account.sites, language)}<span className="block text-xs text-[var(--studio-text-faint)]">{t('{count} public', { count: formatNumber(account.public_sites, language) })}</span></td>
-                    <td className="py-2 pr-4 text-right tabular-nums">{formatNumber(account.views, language)}</td>
-                    <td className="py-2 pr-4 whitespace-nowrap text-[var(--studio-text-muted)]">{formatDate(account.date_joined, language)}</td>
-                    <td className="py-2 whitespace-nowrap text-[var(--studio-text-muted)]">{lastSignIn(account.last_login, language, t)}</td>
+                    <td><span className="flex flex-wrap gap-1"><AccountChips account={account} />{account.is_active && !account.is_staff && !account.is_superuser && !account.is_guest && <span className="text-xs text-[var(--studio-text-faint)]">{t('Member')}</span>}</span></td>
+                    <td className="text-right tabular-nums">{formatNumber(account.sites, language)}<span className="block text-xs text-[var(--studio-text-faint)]">{t('{count} public', { count: formatNumber(account.public_sites, language) })}</span></td>
+                    <td className="text-right tabular-nums">{formatNumber(account.views, language)}</td>
+                    <td className="whitespace-nowrap text-[var(--studio-text-muted)]">{formatDate(account.date_joined, language)}</td>
+                    <td className="whitespace-nowrap text-[var(--studio-text-muted)]">{lastSignIn(account.last_login, language, t)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <ul className="space-y-2 md:hidden">
+          <ul className="space-y-2 min-[921px]:hidden">
             {rows.map((account) => (
               <li key={account.id}>
-                <button type="button" onClick={() => onOpen(account.id)} className="dashboard-section-card flex w-full items-center gap-3 p-3 text-left">
+                <button type="button" onClick={() => onOpen(account.id)} className="st-panel-card flex w-full items-center gap-3 p-3 text-left">
                   <Avatar url={account.avatar_url} name={account.display_name} size={36} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium text-[var(--studio-text)]">{account.display_name}</span>
@@ -142,7 +143,7 @@ export function AccountDetail({ id, onBack, onOpenSite }) {
     }
   }
 
-  const back = <button type="button" onClick={onBack} className="mb-4 text-sm font-medium text-[var(--studio-text-muted)] hover:text-[var(--studio-text)]">&larr; {t('All accounts')}</button>
+  const back = <button type="button" onClick={onBack} className="st-textbtn st-admin-back"><StudioIcon name="left" size={15} /> {t('All accounts')}</button>
   if (loading) return <>{back}<Loading /></>
   if (error) return <>{back}<ErrorBox message={error} onRetry={reload} /></>
 
@@ -176,7 +177,7 @@ export function AccountDetail({ id, onBack, onOpenSite }) {
                 () => suspendUser(account.id, account.is_active),
                 (result) => ({ is_active: result.is_active }),
               )}
-              className={`studio-btn ${account.is_active ? 'border-[color-mix(in_srgb,var(--studio-danger)_45%,var(--studio-border))] text-[var(--studio-danger)] hover:bg-[var(--studio-danger-soft)]' : 'studio-btn-secondary'}`}
+              className={`studio-btn ${account.is_active ? 'st-admin-danger' : 'studio-btn-secondary'}`}
             >
               {account.is_active ? t('Suspend') : t('Reinstate')}
             </button>
@@ -224,7 +225,7 @@ export function AccountDetail({ id, onBack, onOpenSite }) {
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,0.7fr)]">
         <div className="space-y-6">
-          <section className="dashboard-section-card p-5">
+          <section className="st-panel-card p-5">
             <h3 className="mb-4 font-semibold text-[var(--studio-text)]">{t('Standing')}</h3>
             <Facts items={[
               [t('Joined'), formatDate(account.date_joined, language, { time: true })],
@@ -234,7 +235,7 @@ export function AccountDetail({ id, onBack, onOpenSite }) {
             ]} />
           </section>
 
-          <section className="dashboard-section-card p-5">
+          <section className="st-panel-card p-5">
             <h3 className="mb-4 font-semibold text-[var(--studio-text)]">{t('What this account has')}</h3>
             <Figures
               label={t('What this account has')}
@@ -253,7 +254,7 @@ export function AccountDetail({ id, onBack, onOpenSite }) {
             />
           </section>
 
-          <section className="dashboard-section-card p-5">
+          <section className="st-panel-card p-5">
             <h3 className="mb-3 font-semibold text-[var(--studio-text)]">{t('Sites')}</h3>
             {account.sites.length === 0 ? <p className="text-sm text-[var(--studio-text-muted)]">{t('No sites yet.')}</p> : (
               <ul className="divide-y divide-[var(--studio-border)]">
@@ -276,13 +277,13 @@ export function AccountDetail({ id, onBack, onOpenSite }) {
 
         <div className="space-y-6">
           {(account.profile.bio || links.length > 0) && (
-            <section className="dashboard-section-card p-5">
+            <section className="st-panel-card p-5">
               <h3 className="mb-3 font-semibold text-[var(--studio-text)]">{t('Profile')}</h3>
               {account.profile.bio && <p className="mb-3 text-sm text-[var(--studio-text)]">{account.profile.bio}</p>}
               {links.length > 0 && <Facts items={links.map(([field, value]) => [t(field.charAt(0).toUpperCase() + field.slice(1)), value])} />}
             </section>
           )}
-          <section className="dashboard-section-card p-5">
+          <section className="st-panel-card p-5">
             <h3 className="mb-3 font-semibold text-[var(--studio-text)]">{t('Admin history')}</h3>
             <History entries={account.history} />
           </section>

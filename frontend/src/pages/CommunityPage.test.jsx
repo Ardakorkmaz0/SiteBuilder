@@ -1,14 +1,14 @@
 // The grid's promise is "what you see is what you get". Two things have to hold
 // for that to be true: the card must render the real artefact, and it must
 // render it without the power to run anything.
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import LanguageProvider from '../i18n/LanguageProvider.jsx'
 import UiThemeProvider from '../ui/UiThemeProvider.jsx'
 import CommunityPage from './CommunityPage.jsx'
-import { focusoutWithoutRelatedTarget } from '../test/focusoutWithoutRelatedTarget.js'
+import { setDesktopViewport } from '../test/desktopViewport.js'
 import {
   listComponents,
   countComponentView,
@@ -57,19 +57,20 @@ function renderPage() {
   )
 }
 
-async function openActions(user) {
-  await user.click(screen.getByRole('button', { name: 'More actions', exact: true }))
-  return screen.getByRole('menu', { name: 'More actions', exact: true })
-}
+let phoneViewport
 
 beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   vi.clearAllMocks()
+  phoneViewport = setDesktopViewport()
   useAuthStore.setState({ user: { id: 1, username: 'me' } })
   listComponents.mockResolvedValue({ results: [CARD], count: 1 })
   countComponentView.mockResolvedValue()
   withdrawComponent.mockResolvedValue({})
   setComponentVisibility.mockResolvedValue({})
 })
+
+afterEach(() => phoneViewport())
 
 describe('the community grid', () => {
   it('previews the real block, and gives the frame no scripts', async () => {
@@ -154,16 +155,14 @@ describe('who may do what to a block', () => {
     renderPage()
     await screen.findByTitle('Pricing card')
     expect(screen.getByRole('button', { name: 'Use this' })).toHaveAccessibleDescription('Pricing card')
-    await openActions(userEvent.setup())
-    expect(screen.getByRole('menuitem', { name: 'Report this block' })).toHaveAccessibleDescription('Pricing card')
+    expect(screen.getByRole('button', { name: 'Report this block' })).toHaveAccessibleDescription('Pricing card')
   })
 
   it('offers a stranger the report action, not the withdraw one', async () => {
     renderPage()
     await screen.findByTitle('Pricing card')
-    await openActions(userEvent.setup())
-    expect(screen.getByRole('menuitem', { name: 'Report this block' })).toBeInTheDocument()
-    expect(screen.queryByRole('menuitem', { name: 'Withdraw' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Report this block' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Withdraw' })).toBeNull()
   })
 
   it('offers the author withdrawal, and drops the card once it is gone', async () => {
@@ -172,10 +171,9 @@ describe('who may do what to a block', () => {
     renderPage()
     await screen.findByTitle('Pricing card')
 
-    await openActions(user)
-    expect(screen.queryByRole('menuitem', { name: 'Report this block' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Report this block' })).toBeNull()
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
-    await user.click(screen.getByRole('menuitem', { name: 'Withdraw' }))
+    await user.click(screen.getByRole('button', { name: 'Withdraw' }))
 
     expect(confirm).toHaveBeenCalledOnce()
     expect(withdrawComponent).toHaveBeenCalledWith(3)
@@ -191,9 +189,8 @@ describe('who may do what to a block', () => {
     renderPage()
     await screen.findByTitle('Pricing card')
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
-    await openActions(user)
 
-    await user.click(screen.getByRole('menuitem', { name: 'Withdraw' }))
+    await user.click(screen.getByRole('button', { name: 'Withdraw' }))
 
     expect(withdrawComponent).not.toHaveBeenCalled()
     expect(screen.getByTitle('Pricing card')).toBeInTheDocument()
@@ -207,9 +204,8 @@ describe('who may do what to a block', () => {
     renderPage()
     await screen.findByTitle('Pricing card')
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
-    await openActions(user)
 
-    await user.click(screen.getByRole('menuitem', { name: 'Withdraw' }))
+    await user.click(screen.getByRole('button', { name: 'Withdraw' }))
 
     expect(await screen.findByRole('alert')).toBeInTheDocument()
     expect(screen.getByTitle('Pricing card')).toBeInTheDocument()
@@ -249,8 +245,7 @@ describe('public and private', () => {
     renderPage()
     await screen.findByTitle('Pricing card')
 
-    await openActions(user)
-    await user.click(screen.getByRole('menuitem', { name: 'Make private' }))
+    await user.click(screen.getByRole('button', { name: 'Make private' }))
 
     expect(setComponentVisibility).toHaveBeenCalledWith(3, 'private')
   })
@@ -262,8 +257,7 @@ describe('public and private', () => {
     renderPage()
     await screen.findByTitle('Pricing card')
 
-    await openActions(user)
-    await user.click(screen.getByRole('menuitem', { name: 'Make private' }))
+    await user.click(screen.getByRole('button', { name: 'Make private' }))
 
     // It no longer belongs on the grid it is being hidden from.
     await waitFor(() => expect(screen.queryByTitle('Pricing card')).toBeNull())
@@ -278,12 +272,10 @@ describe('public and private', () => {
     await user.click(screen.getByRole('button', { name: 'My blocks' }))
     await screen.findByTitle('Pricing card')
 
-    await openActions(user)
-    await user.click(screen.getByRole('menuitem', { name: 'Make private' }))
+    await user.click(screen.getByRole('button', { name: 'Make private' }))
 
     expect(await screen.findByText('Private')).toBeInTheDocument()
-    await openActions(user)
-    expect(screen.getByRole('menuitem', { name: 'Make public' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Make public' })).toBeInTheDocument()
   })
 
   it('never offers a stranger a switch on somebody else’s block', async () => {
@@ -291,9 +283,8 @@ describe('public and private', () => {
     renderPage()
     await screen.findByTitle('Pricing card')
 
-    await openActions(userEvent.setup())
-    expect(screen.queryByRole('menuitem', { name: 'Make private' })).toBeNull()
-    expect(screen.queryByRole('menuitem', { name: 'Make public' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Make private' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Make public' })).toBeNull()
   })
 })
 
@@ -360,76 +351,30 @@ describe('the current community request', () => {
 })
 
 
-describe('block action menus', () => {
-  it('keeps the main action visible and opens secondary actions from the keyboard', async () => {
-    const user = userEvent.setup()
-    useAuthStore.setState({ user: { id: 9, username: 'ada' } })
-    renderPage()
-    await screen.findByTitle('Pricing card')
-    expect(screen.getByRole('button', { name: 'Use this' })).toBeInTheDocument()
-    expect(screen.queryByRole('menuitem')).not.toBeInTheDocument()
-    const trigger = screen.getByRole('button', { name: 'More actions', exact: true })
-    expect(trigger).toHaveAccessibleDescription('Pricing card')
-    trigger.focus()
-    await user.keyboard('{ArrowDown}')
-    const visibility = screen.getByRole('menuitem', { name: 'Make private' })
-    const withdraw = screen.getByRole('menuitem', { name: 'Withdraw' })
-    expect(visibility).toHaveFocus()
-    await user.keyboard('{ArrowDown}')
-    expect(withdraw).toHaveFocus()
-    await user.keyboard('{ArrowDown}')
-    expect(visibility).toHaveFocus()
-    await user.keyboard('{End}')
-    expect(withdraw).toHaveFocus()
-    await user.keyboard('{Home}')
-    expect(visibility).toHaveFocus()
-    await user.keyboard('{Escape}')
-    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
-    expect(trigger).toHaveFocus()
-    expect(trigger).toHaveAttribute('aria-expanded', 'false')
-  })
-
-  it('opens the report dialog from the menu and returns focus to the card opener', async () => {
+describe('block card actions', () => {
+  it('gives the keyboard back to the button that opened the report', async () => {
     const user = userEvent.setup()
     renderPage()
     await screen.findByTitle('Pricing card')
-    const trigger = screen.getByRole('button', { name: 'More actions', exact: true })
-    await user.click(trigger)
-    await user.click(screen.getByRole('menuitem', { name: 'Report this block' }))
-    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    const report = screen.getByRole('button', { name: 'Report this block' })
+    await user.click(report)
     expect(screen.getByRole('dialog', { name: 'Report this block' })).toBeInTheDocument()
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(trigger).toHaveFocus()
+    expect(report).toHaveFocus()
   })
+})
 
-  it('closes when Tab moves on to the next card', async () => {
-    const user = userEvent.setup()
-    listComponents.mockResolvedValue({ results: [CARD, { ...CARD, id: 4, title: 'Contact card' }], count: 2 })
-    renderPage()
-    await screen.findByTitle('Contact card')
-    screen.getAllByRole('button', { name: 'More actions', exact: true })[0].focus()
-    await user.keyboard('{ArrowDown}')
-    expect(screen.getByRole('menuitem', { name: 'Report this block' })).toHaveFocus()
-    const restore = focusoutWithoutRelatedTarget()
-    try {
-      await user.tab()
-      expect(document.activeElement.closest('article')).toHaveAccessibleName('Contact card')
-      await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
-    } finally {
-      restore()
-    }
-  })
-
-  it('dismisses outside without taking focus away from the search field', async () => {
+// A phone has no room for the category row: the same choice is a picker.
+describe('on a phone', () => {
+  it('filters by category from the picker', async () => {
+    phoneViewport()
     const user = userEvent.setup()
     renderPage()
     await screen.findByTitle('Pricing card')
-    await openActions(user)
-    const search = screen.getByRole('searchbox', { name: 'Search blocks…' })
-    await user.click(search)
-    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
-    expect(search).toHaveFocus()
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Block categories' }), 'portfolio')
+    await waitFor(() =>
+      expect(listComponents).toHaveBeenLastCalledWith({ category: 'portfolio', q: '', scope: '' }))
   })
 })
 

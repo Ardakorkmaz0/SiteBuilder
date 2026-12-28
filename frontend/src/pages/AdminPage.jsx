@@ -1,18 +1,15 @@
-import '../ui/admin-design.css'
-import { useCompactDashboard } from '../utils/useCompactDashboard.js'
 // The admin console. One page, seven sections; where you are lives in the URL
 // (?section=, ?id=, ?queue=, ?days=) so a refresh, the back button and a pasted
 // link all land in the same place.
 import { useCallback } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { useGoBack } from '../utils/useGoBack.js'
 import { useScrollRestore } from '../utils/useScrollRestore.js'
 import { useAuthStore } from '../store/authStore.js'
-import { CogIcon } from '../components/icons.jsx'
-import { BrandLogoMark } from '../components/dashboard/DashboardHeader.jsx'
-import LanguageSwitcher from '../components/LanguageSwitcher.jsx'
 import { useLanguage } from '../i18n/useLanguage.js'
 import { useDocumentTitle } from '../utils/useDocumentTitle.js'
+import StudioIcon from '../components/dashboard/StudioIcon.jsx'
+import StudioShell from '../components/dashboard/StudioShell.jsx'
+import '../ui/admin.css'
 import AdminOverview from '../components/admin/AdminOverview.jsx'
 import { AccountDetail, AccountList } from '../components/admin/AdminAccounts.jsx'
 import { SiteDetail, SiteList } from '../components/admin/AdminSites.jsx'
@@ -34,12 +31,8 @@ const RANGES = [7, 30, 90]
 
 export default function AdminPage() {
   const { t } = useLanguage()
-  // Phones and tablets get the compact dashboard's palette and spacing; desktops
-  // keep the original (utils/useCompactDashboard.js).
-  const compact = useCompactDashboard()
   useDocumentTitle(t('Admin'))
   const isSuperuser = useAuthStore((s) => s.user?.is_superuser)
-  const goBack = useGoBack('/')
   const [params, setParams] = useSearchParams()
   const section = SECTIONS.some(([id]) => id === params.get('section')) ? params.get('section') : 'overview'
   const id = Number(params.get('id')) || null
@@ -77,54 +70,33 @@ export default function AdminPage() {
   }
 
   return (
-    <div className={`studio-theme-surface min-h-screen bg-[var(--studio-shell)] text-[var(--studio-text)] ${compact ? 'workspace-page workspace-admin-page' : ''}`}>
-      <header className={`${compact ? 'dashboard-header dashboard-compact ' : ''}sticky top-0 z-10 border-b border-[var(--studio-border)] bg-[color-mix(in_srgb,var(--studio-panel-raised)_92%,transparent)] backdrop-blur`}>
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-y-2 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-2.5">
-            <Link to="/" title={t('Sitebuilder home')} aria-label={t('Sitebuilder home')} className="dashboard-brand shrink-0">
-              <BrandLogoMark size={28} />
+    <StudioShell current="admin" id="admin-main">
+      <section className="st-manage st-admin" aria-labelledby="admin-heading">
+        <div className="st-row st-section-title">
+          <h1 id="admin-heading">{t('Admin')}</h1>
+          {isSuperuser && (
+            <Link to="/admin/settings" className="st-btn st-outline" title={t('Server settings (Google, reCAPTCHA, email)')}>
+              <StudioIcon name="settings" size={16} /> {t('Settings')}
             </Link>
-            <button type="button" onClick={goBack} className="text-sm font-medium text-[var(--studio-text-muted)] hover:text-[var(--studio-text)]">
-              &larr; {t('Back')}
-            </button>
-          </div>
-          <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
-            <LanguageSwitcher />
-            {isSuperuser && (
-              <Link
-                to="/admin/settings"
-                title={t('Server settings (Google, reCAPTCHA, email)')}
-                className="flex items-center gap-1.5 rounded-[var(--studio-radius)] px-3 py-1.5 text-sm font-semibold text-[var(--studio-accent-text)] hover:bg-[var(--studio-accent-soft)]"
-              >
-                <CogIcon size={15} /> {t('Settings')}
-              </Link>
-            )}
-          </div>
+          )}
         </div>
-        <nav aria-label={t('Admin sections')} className="mx-auto max-w-7xl overflow-x-auto px-4 sm:px-6">
-          <ul className="flex gap-1">
-            {SECTIONS.map(([key, label]) => (
-              <li key={key}>
-                <button
-                  type="button"
-                  aria-current={section === key ? 'page' : undefined}
-                  onClick={() => open(key)}
-                  className={`-mb-px shrink-0 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-semibold transition-colors ${
-                    section === key ? 'border-[var(--studio-text)] text-[var(--studio-text)]' : 'border-transparent text-[var(--studio-text-muted)] hover:text-[var(--studio-text)]'
-                  }`}
-                >
-                  {t(label)}
-                </button>
-              </li>
-            ))}
-          </ul>
+        <nav aria-label={t('Admin sections')} className="st-admin-tabs">
+          {SECTIONS.map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              aria-current={section === key ? 'page' : undefined}
+              className={section === key ? 'st-current' : undefined}
+              onClick={() => open(key)}
+            >
+              {t(label)}
+            </button>
+          ))}
         </nav>
-      </header>
-
-      <main className={`${compact ? 'workspace-admin-main ' : ''}mx-auto max-w-7xl px-4 py-8 sm:px-6`}>
-        <h1 className="sr-only">{t('Admin console')}</h1>
-        {body}
-      </main>
-    </div>
+        {/* The sections are drawn with utilities: st-plain keeps the element
+            rules of ui/studio.css out. */}
+        <div className="st-plain">{body}</div>
+      </section>
+    </StudioShell>
   )
 }

@@ -12,9 +12,8 @@ import {
 import { sharedBlockHtml } from '../../utils/componentExport.js'
 import { STATIC_HTML_SANDBOX } from '../../utils/htmlRuntime.js'
 import { apiError } from '../../utils/errors.js'
-import { CheckIcon } from '../icons.jsx'
 import { useLanguage } from '../../i18n/useLanguage.js'
-import { ErrorBox, Pager, SectionHeading } from './adminUi.jsx'
+import { Chip, Empty, ErrorBox, FilterChips, Loading, Pager, SectionHeading } from './adminUi.jsx'
 import { useAdminData } from './adminData.js'
 
 // DRF may return a paginated envelope ({count, results, next}) or, if pagination
@@ -75,47 +74,28 @@ export function ReportsTab() {
 
   return (
     <>
-      <div className="mb-5 flex flex-wrap gap-2">
-        {REPORT_FILTERS.map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => { setError(''); setStatusFilter(id); setPage(1) }}
-            className={`rounded-full px-3.5 py-1.5 text-sm font-medium transition ${
-              statusFilter === id ? 'bg-[var(--studio-text)] text-[var(--studio-panel-raised)]' : 'bg-[var(--studio-panel-raised)] text-[var(--studio-text)] ring-1 ring-[var(--studio-border)] hover:bg-[var(--studio-control-hover)]'
-            }`}
-          >
-            {t(label)}
-          </button>
-        ))}
+      <div className="mb-5">
+        <FilterChips label={t('Report status')} options={REPORT_FILTERS} value={statusFilter} onChange={(id) => { setError(''); setStatusFilter(id); setPage(1) }} />
       </div>
 
-      {error && (
-        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>
-      )}
+      {error && <div className="mb-4"><ErrorBox message={error} /></div>}
 
       {loading ? (
-        <p className="text-sm text-[var(--studio-text-muted)]">{t('Loading…')}</p>
+        <Loading />
       ) : loadError ? <ErrorBox message={loadError} onRetry={refresh} /> : rows.length === 0 ? (
-        <div className="ms-card border-dashed py-16 text-center">
-          <div className="mx-auto mb-3 grid h-12 w-12 place-items-center rounded-xl bg-[var(--studio-success-soft)] text-[var(--studio-success)]"><CheckIcon size={24} /></div>
-          <p className="font-medium text-[var(--studio-text)]">{statusFilter === 'all' ? t('No reports') : t('No {status} reports', { status: t(statusFilter) })}</p>
-          <p className="mt-1 text-sm text-[var(--studio-text-muted)]">{t('The moderation queue is clear.')}</p>
-        </div>
+        <Empty title={statusFilter === 'all' ? t('No reports') : t('No {status} reports', { status: t(statusFilter) })}>{t('The moderation queue is clear.')}</Empty>
       ) : (
         <div className="space-y-4">
           {rows.map((r) => (
-            <div key={r.id} className="ms-card p-5">
+            <div key={r.id} className="st-panel-card p-5">
               <div className="flex flex-wrap items-start gap-3">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="studio-status-danger rounded-full border px-2 py-0.5 text-[11px] font-semibold">
-                      {t(r.reason_label || r.reason)}
-                    </span>
+                    <Chip tone="danger">{t(r.reason_label || r.reason)}</Chip>
                     <span id={`site-report-${r.id}`} className="font-semibold text-[var(--studio-text)]">{r.site_title}</span>
                     <span className="text-xs text-[var(--studio-text-faint)]">{t('by')} @{r.site_owner}</span>
                     {!r.site_published && (
-                      <span className="dashboard-status">{t('Not public')}</span>
+                      <Chip>{t('Not public')}</Chip>
                     )}
                   </div>
                   {r.detail && <p className="mt-2 text-sm text-[var(--studio-text)]">“{r.detail}”</p>}
@@ -124,8 +104,8 @@ export function ReportsTab() {
                     {r.status !== 'open' && <span> · <span className="font-semibold capitalize">{t(r.status)}</span></span>}
                   </div>
                 </div>
-                <div className="flex shrink-0 flex-wrap items-center gap-2">
-                  <Link to={`/site/${r.site_slug}`} aria-describedby={`site-report-${r.id}`} className="rounded-lg border border-[var(--studio-border)] px-3 py-1.5 text-xs font-semibold text-[var(--studio-text)] hover:bg-[var(--studio-control-hover)]">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Link to={`/site/${r.site_slug}`} aria-describedby={`site-report-${r.id}`} className="studio-btn studio-btn-secondary">
                     {t('View')}
                   </Link>
                   {r.status === 'open' && (
@@ -135,7 +115,7 @@ export function ReportsTab() {
                           onClick={() => onTakedown(r)}
                           disabled={busy === r.id}
                           aria-describedby={`site-report-${r.id}`}
-                          className="rounded-lg border border-[color-mix(in_srgb,var(--studio-danger)_35%,var(--studio-border))] px-3 py-1.5 text-xs font-semibold text-[var(--studio-danger)] hover:bg-[var(--studio-danger-soft)] disabled:opacity-50"
+                          className="studio-btn st-admin-danger"
                         >
                           {t('Unpublish site')}
                         </button>
@@ -144,7 +124,7 @@ export function ReportsTab() {
                         onClick={() => onResolve(r, 'resolve')}
                         disabled={busy === r.id}
                           aria-describedby={`site-report-${r.id}`}
-                        className="rounded-[var(--studio-radius)] border border-[color-mix(in_srgb,var(--studio-success)_45%,var(--studio-border))] px-3 py-1.5 text-xs font-semibold text-[var(--studio-success)] hover:bg-[var(--studio-success-soft)] disabled:opacity-50"
+                        className="studio-btn studio-btn-primary"
                       >
                         {t('Resolve')}
                       </button>
@@ -152,7 +132,7 @@ export function ReportsTab() {
                         onClick={() => onResolve(r, 'dismiss')}
                         disabled={busy === r.id}
                           aria-describedby={`site-report-${r.id}`}
-                        className="rounded-lg px-3 py-1.5 text-xs font-semibold text-[var(--studio-text-muted)] hover:bg-[var(--studio-control-hover)] disabled:opacity-50"
+                        className="studio-btn studio-btn-secondary"
                       >
                         {t('Dismiss')}
                       </button>
@@ -178,7 +158,7 @@ export function ReportsTab() {
 // so the moderator looks at the artefact, rendered the way the library renders
 // it: no scripts, no same-origin.
 function FlaggedBlock({ report }) {
-  const source = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0;padding:12px;font-family:system-ui}</style></head><body>${
+  const source = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0;padding:12px;background:white;color:black;font-family:system-ui}</style></head><body>${
     sharedBlockHtml({ html: report.component_html, css: report.component_css })
   }</body></html>`
   return (
@@ -237,50 +217,29 @@ export function ComponentReportsTab() {
 
   return (
     <>
-      <div className="mb-5 flex flex-wrap gap-2">
-        {REPORT_FILTERS.map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => { setError(''); setStatusFilter(id); setPage(1) }}
-            className={`rounded-full px-3.5 py-1.5 text-sm font-medium transition ${
-              statusFilter === id ? 'bg-[var(--studio-text)] text-[var(--studio-panel-raised)]' : 'bg-[var(--studio-panel-raised)] text-[var(--studio-text)] ring-1 ring-[var(--studio-border)] hover:bg-[var(--studio-control-hover)]'
-            }`}
-          >
-            {t(label)}
-          </button>
-        ))}
+      <div className="mb-5">
+        <FilterChips label={t('Report status')} options={REPORT_FILTERS} value={statusFilter} onChange={(id) => { setError(''); setStatusFilter(id); setPage(1) }} />
       </div>
 
-      {error && (
-        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>
-      )}
+      {error && <div className="mb-4"><ErrorBox message={error} /></div>}
 
       {loading ? (
-        <p className="text-sm text-[var(--studio-text-muted)]">{t('Loading…')}</p>
+        <Loading />
       ) : loadError ? <ErrorBox message={loadError} onRetry={refresh} /> : rows.length === 0 ? (
-        <div className="ms-card border-dashed py-16 text-center">
-          <div className="mx-auto mb-3 grid h-12 w-12 place-items-center rounded-xl bg-[var(--studio-success-soft)] text-[var(--studio-success)]"><CheckIcon size={24} /></div>
-          <p className="font-medium text-[var(--studio-text)]">{t('No flagged blocks')}</p>
-          <p className="mt-1 text-sm text-[var(--studio-text-muted)]">{t('The moderation queue is clear.')}</p>
-        </div>
+        <Empty title={t('No flagged blocks')}>{t('The moderation queue is clear.')}</Empty>
       ) : (
         <div className="space-y-4">
           {rows.map((r) => (
-            <div key={r.id} className="ms-card p-5">
+            <div key={r.id} className="st-panel-card p-5">
               <div className="flex flex-wrap items-start gap-4">
                 <FlaggedBlock report={r} />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="studio-status-danger rounded-full border px-2 py-0.5 text-[11px] font-semibold">
-                      {t(r.reason_label || r.reason)}
-                    </span>
+                    <Chip tone="danger">{t(r.reason_label || r.reason)}</Chip>
                     <span id={`block-report-${r.id}`} className="font-semibold text-[var(--studio-text)]">{r.component_title}</span>
                     <span className="text-xs text-[var(--studio-text-faint)]">{t('by')} @{r.component_author}</span>
                     {r.component_status !== 'published' && (
-                      <span className="dashboard-status">
-                        {t(r.component_status)}
-                      </span>
+                      <Chip>{t(r.component_status)}</Chip>
                     )}
                   </div>
                   {r.detail && <p className="mt-2 text-sm text-[var(--studio-text)]">“{r.detail}”</p>}
@@ -293,13 +252,13 @@ export function ComponentReportsTab() {
                   </div>
                 </div>
                 {r.status === 'open' && (
-                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {r.component_status === 'published' && (
                       <button
                         onClick={() => onModerate(r, 'remove')}
                         disabled={busy === r.id}
                       aria-describedby={`block-report-${r.id}`}
-                        className="rounded-lg border border-[color-mix(in_srgb,var(--studio-danger)_35%,var(--studio-border))] px-3 py-1.5 text-xs font-semibold text-[var(--studio-danger)] hover:bg-[var(--studio-danger-soft)] disabled:opacity-50"
+                        className="studio-btn st-admin-danger"
                       >
                         {t('Unlist block')}
                       </button>
@@ -308,7 +267,7 @@ export function ComponentReportsTab() {
                       onClick={() => onModerate(r, 'purge')}
                       disabled={busy === r.id}
                       aria-describedby={`block-report-${r.id}`}
-                      className="rounded-[var(--studio-radius)] border border-[color-mix(in_srgb,var(--studio-danger)_45%,var(--studio-border))] px-3 py-1.5 text-xs font-semibold text-[var(--studio-danger)] hover:bg-[var(--studio-danger-soft)] disabled:opacity-50"
+                      className="studio-btn st-admin-danger"
                     >
                       {t('Delete everywhere')}
                     </button>
@@ -316,7 +275,7 @@ export function ComponentReportsTab() {
                       onClick={() => onResolve(r, 'dismiss')}
                       disabled={busy === r.id}
                       aria-describedby={`block-report-${r.id}`}
-                      className="rounded-lg px-3 py-1.5 text-xs font-semibold text-[var(--studio-text-muted)] hover:bg-[var(--studio-control-hover)] disabled:opacity-50"
+                      className="studio-btn studio-btn-secondary"
                     >
                       {t('Dismiss')}
                     </button>
@@ -338,7 +297,7 @@ export default function AdminModeration({ queue, onQueue }) {
   return (
     <>
       <SectionHeading title={t('Moderation')} description={t('Reports people filed about sites and community blocks.')} />
-      <div className="mb-6 flex gap-2 overflow-x-auto border-b border-[var(--studio-border)]" role="tablist" aria-label={t('Moderation queues')}>
+      <div className="st-admin-tabs" role="tablist" aria-label={t('Moderation queues')}>
         {[['sites', 'Site reports'], ['blocks', 'Block reports']].map(([id, label]) => (
           <button
             key={id}
@@ -346,9 +305,7 @@ export default function AdminModeration({ queue, onQueue }) {
             role="tab"
             aria-selected={queue === id}
             onClick={() => onQueue(id)}
-            className={`-mb-px shrink-0 whitespace-nowrap border-b-2 px-4 py-2 text-sm font-semibold transition-colors ${
-              queue === id ? 'border-[var(--studio-text)] text-[var(--studio-text)]' : 'border-transparent text-[var(--studio-text-muted)] hover:text-[var(--studio-text)]'
-            }`}
+            className={queue === id ? 'st-current' : undefined}
           >
             {t(label)}
           </button>

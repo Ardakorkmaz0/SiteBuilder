@@ -1,15 +1,56 @@
 /* Product chrome only: authored sites and the editor canvas keep their own motion. */
-.studio-create-dialog {
-  transform-origin: center;
-  isolation: isolate;
-}
-
-.studio-create-overlay {
+.studio-overlay.studio-create-overlay {
   overscroll-behavior: contain;
+  background: #10182752;
+  backdrop-filter: none;
 }
 
-.studio-create-dialog > header {
-  background: var(--studio-panel-raised);
+[data-ui-theme="dark"] .studio-overlay.studio-create-overlay {
+  background: #06080d99;
+}
+
+/* The new-site dialog, like the dashboard's other dialogs (ui/studio.css): a
+   sheet from the bottom on a phone, a centred panel from there up. */
+.studio-create-dialog {
+  isolation: isolate;
+  height: calc(100dvh - 18px - env(safe-area-inset-top, 0px));
+  border-radius: 18px 18px 0 0;
+  transform-origin: center;
+}
+
+.studio-create-title {
+  overflow: hidden;
+  font: 600 1.3125rem/1.25 var(--font-display);
+  letter-spacing: -0.04em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-create-close {
+  display: grid;
+  width: 2rem;
+  height: 2rem;
+  flex: none;
+  place-items: center;
+  margin: -0.15rem -0.4rem 0 0;
+  border-radius: var(--studio-radius-sm);
+}
+
+.studio-create-close:hover {
+  background: var(--studio-control);
+}
+
+.studio-create-footer {
+  padding-bottom: calc(0.875rem + env(safe-area-inset-bottom, 0px));
+}
+
+@media (min-width: 640px) {
+  .studio-create-dialog {
+    height: min(46rem, calc(100dvh - 2rem));
+    border: 1px solid var(--studio-border);
+    border-radius: 12px;
+    box-shadow: var(--studio-shadow-lg);
+  }
 }
 
 .studio-create-progress {
@@ -43,8 +84,7 @@
   box-shadow: inset 0 0 0 1px var(--studio-accent);
 }
 
-.studio-menu,
-.dashboard-mobile-menu {
+.studio-menu {
   transform-origin: top;
   animation: studio-menu-arrive 180ms cubic-bezier(.2, .8, .2, 1) both;
 }
@@ -80,7 +120,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .studio-menu,
-  .dashboard-mobile-menu,
   .studio-create-step {
     animation: none;
   }
@@ -88,33 +127,4 @@
   .studio-create-choice {
     transition: none;
   }
-}
-
-/* Small, finite feedback on the product UI. */
-.dashboard-stat { --stat-color: var(--studio-text-muted); }
-.dashboard-stat .dashboard-stat-icon {
-  color: var(--stat-color);
-  background: color-mix(in srgb, var(--stat-color) 10%, var(--studio-panel-raised));
-}
-
-
-.dashboard-page :where(button, a):focus-visible {
-  outline: 2px solid var(--studio-accent-hover);
-  outline-offset: 3px;
-}
-.dashboard-site-card:focus-within {
-  border-color: var(--studio-accent);
-}
-.dashboard-site-card-open-icon {
-  transition: transform 180ms var(--studio-motion-ease);
-}
-.dashboard-site-card-open:is(:hover, :focus-visible) .dashboard-site-card-open-icon {
-  transform: translateX(3px);
-}
-
-/* Outside the editor, motion is hover and focus states only: no page
-   entrance, no card stagger. A star that turns on says so with its colour. */
-@media (prefers-reduced-motion: reduce) {
-  .dashboard-site-card-open-icon { transition: none; }
-  .dashboard-site-card-open:is(:hover, :focus-visible) .dashboard-site-card-open-icon { transform: none; }
 }

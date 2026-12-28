@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import LanguageProvider from '../../i18n/LanguageProvider.jsx'
@@ -15,6 +15,7 @@ vi.mock('./AppInfo.jsx', () => ({ default: () => null }))
 vi.mock('../../utils/useMediaQuery.js', () => ({ useMediaQuery: vi.fn(() => false) }))
 
 beforeEach(() => {
+  localStorage.clear()
   localStorage.setItem('pwb_language', 'en')
   vi.mocked(useMediaQuery).mockReturnValue(false)
   useAuthStore.setState({ user: { id: 700, username: 'tester' }, token: 'test-session' })
@@ -28,6 +29,8 @@ function renderHeader(current, props = {}) {
 }
 
 describe('DashboardHeader Escape focus', () => {
+  beforeEach(() => { vi.mocked(useMediaQuery).mockReturnValue(true) })
+
   it('returns focus to the account trigger when Escape closes its focused menu', async () => {
     const user = userEvent.setup()
     renderHeader()
@@ -41,19 +44,6 @@ describe('DashboardHeader Escape focus', () => {
     await user.keyboard('{Escape}')
     expect(trigger).toHaveAttribute('aria-expanded', 'false')
     expect(entry).not.toBeInTheDocument()
-    expect(trigger).toHaveFocus()
-  })
-
-  it('returns focus to the mobile trigger when Escape closes a focused navigation link', async () => {
-    const user = userEvent.setup()
-    renderHeader()
-    const trigger = screen.getByRole('button', { name: 'Open menu' })
-    await user.click(trigger)
-    const menu = screen.getByRole('navigation', { name: 'Mobile navigation' })
-    within(menu).getByRole('link', { name: 'Favorites' }).focus()
-    await user.keyboard('{Escape}')
-    expect(trigger).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByRole('navigation', { name: 'Mobile navigation' })).not.toBeInTheDocument()
     expect(trigger).toHaveFocus()
   })
 
@@ -75,7 +65,7 @@ describe('DashboardHeader Escape focus', () => {
 describe('DashboardHeader tabs', () => {
   it('sends My sites and Profile to their own pages', () => {
     renderHeader('profile')
-    const nav = screen.getByRole('navigation', { name: 'Navigation' })
+    const nav = screen.getByRole('navigation', { name: 'Quick navigation' })
     expect(within(nav).getByRole('link', { name: 'My sites' })).toHaveAttribute('href', '/sites')
     const profile = within(nav).getByRole('link', { name: 'Profile' })
     expect(profile).toHaveAttribute('href', '/profile')
@@ -83,13 +73,18 @@ describe('DashboardHeader tabs', () => {
     expect(within(nav).getByRole('link', { name: 'My sites' })).not.toHaveAttribute('aria-current')
   })
 
-  it('lists each page once in the phone menu', async () => {
+  // The five tabs have no place for Blocks: it is a tab of the Explore page.
+  it('marks Explore on the blocks page', () => {
+    renderHeader('community')
+    const nav = screen.getByRole('navigation', { name: 'Quick navigation' })
+    expect(within(nav).getByRole('link', { name: 'Explore' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('changes the language from the phone bar', async () => {
     const user = userEvent.setup()
-    renderHeader('projects')
-    await user.click(screen.getByRole('button', { name: 'Open menu' }))
-    const menu = screen.getByRole('navigation', { name: 'Mobile navigation' })
-    expect(within(menu).getAllByRole('link', { name: 'Profile' })).toHaveLength(1)
-    expect(within(menu).getByRole('link', { name: 'My sites' })).toHaveAttribute('aria-current', 'page')
+    renderHeader('home')
+    await user.click(screen.getByRole('button', { name: 'Language: EN' }))
+    expect(screen.getByRole('link', { name: 'Ana sayfa' })).toBeInTheDocument()
   })
 
   it('lists all primary destinations in the phone bottom navigation', () => {
@@ -109,15 +104,12 @@ describe('DashboardHeader tabs', () => {
   })
 })
 
-// From 1024px up the original header stays: the search field in view, the
-// page tabs, no bottom bar.
+// From 921px up: a sidebar with the pages and a top bar, no bottom bar.
 describe('the desktop header', () => {
   beforeEach(() => { vi.mocked(useMediaQuery).mockReturnValue(true) })
 
-  it('keeps the search field in view and the tabs on their own pages', () => {
+  it('keeps the pages in the sidebar, each on its own address', () => {
     renderHeader('explore')
-    expect(screen.getByRole('searchbox', { name: 'Search sites and creators' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Search', exact: true })).not.toBeInTheDocument()
     const nav = screen.getByRole('navigation', { name: 'Navigation' })
     expect(within(nav).getByRole('link', { name: 'Home' })).toHaveAttribute('href', '/')
     expect(within(nav).getByRole('link', { name: 'My sites' })).toHaveAttribute('href', '/sites')
@@ -140,6 +132,27 @@ describe('the desktop header', () => {
     expect(trigger).toHaveFocus()
   })
 
+  it('lists Admin for staff only', () => {
+    const { unmount } = renderHeader('home')
+    expect(screen.queryByRole('link', { name: 'Admin' })).not.toBeInTheDocument()
+    unmount()
+    useAuthStore.setState({ user: { id: 700, username: 'tester', is_staff: true }, token: 'test-session' })
+    renderHeader('admin')
+    expect(screen.getByRole('link', { name: 'Admin' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it.each(['/', '{Control>}k{/Control}'])('opens the search with %s, but not while typing in a field', async (keys) => {
+    const user = userEvent.setup()
+    renderHeader('home')
+    if (keys === '/') {
+      await user.type(screen.getByRole('textbox', { name: 'Outside the header' }), keys)
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      document.activeElement.blur()
+    }
+    await user.keyboard(keys)
+    expect(screen.getByRole('dialog', { name: 'Search' })).toBeInTheDocument()
+  })
+
   it('collapses and expands the Studio left sidebar while keeping the logo link accessible', async () => {
     const user = userEvent.setup()
     renderHeader('explore')
@@ -154,39 +167,19 @@ describe('the desktop header', () => {
   })
 })
 
-describe('DashboardHeader collapsed search', () => {
-  it('opens from its icon, focuses the field and returns focus on Escape', async () => {
+describe('DashboardHeader search dialog', () => {
+  it.each([['a phone', false], ['a desktop', true]])('opens from its button on %s, focuses the field and returns focus on Escape', async (_, desktop) => {
+    vi.mocked(useMediaQuery).mockReturnValue(desktop)
     const user = userEvent.setup()
     renderHeader()
     expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
     const trigger = screen.getByRole('button', { name: 'Search', exact: true })
     await user.click(trigger)
-    expect(trigger).toHaveAttribute('aria-expanded', 'true')
-    expect(screen.getByRole('searchbox', { name: 'Search sites and creators' })).toHaveFocus()
+    const dialog = screen.getByRole('dialog', { name: 'Search' })
+    expect(within(dialog).getByRole('searchbox', { name: 'Search sites and creators' })).toHaveFocus()
     await user.keyboard('{Escape}')
-    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(trigger).toHaveFocus()
-    expect(trigger).toHaveAttribute('aria-expanded', 'false')
-  })
-
-  it('preserves outside focus when an open search is dismissed', async () => {
-    const user = userEvent.setup()
-    renderHeader()
-    await user.click(screen.getByRole('button', { name: 'Search', exact: true }))
-    const outside = screen.getByRole('textbox', { name: 'Outside the header' })
-    outside.focus()
-    await user.keyboard('{Escape}')
-    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
-    expect(outside).toHaveFocus()
-  })
-
-  it('closes when the person clicks elsewhere on the page', async () => {
-    const user = userEvent.setup()
-    renderHeader()
-    await user.click(screen.getByRole('button', { name: 'Search', exact: true }))
-    expect(screen.getByRole('searchbox')).toBeInTheDocument()
-    await user.click(screen.getByRole('textbox', { name: 'Outside the header' }))
-    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
   })
 
   it('omits the header search when the page has its own search', () => {

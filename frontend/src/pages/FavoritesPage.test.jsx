@@ -50,24 +50,22 @@ describe('FavoritesPage request failures', () => {
     let rejectRemoval
     vi.mocked(removeFavorite).mockImplementationOnce(() => new Promise((_, reject) => { rejectRemoval = reject }))
     renderFavorites()
-    fireEvent.click(await screen.findByRole('button', { name: 'More actions' }))
-    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Unfavorite' }))
-    fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
-    const button = screen.getByRole('menuitemcheckbox', { name: 'Unfavorite' })
+    const button = await screen.findByRole('button', { name: 'Unfavorite' })
+    fireEvent.click(button)
     fireEvent.click(button)
 
     expect(removeFavorite).toHaveBeenCalledTimes(1)
     expect(removeFavorite).toHaveBeenCalledWith(7)
     expect(button).toBeDisabled()
     expect(button).toHaveAttribute('aria-busy', 'true')
-    expect(button).toHaveAttribute('aria-checked', 'true')
+    expect(button).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('link', { name: 'Favorite site' })).toBeInTheDocument()
     await act(async () => rejectRemoval(new Error('Save unavailable')))
 
     expect(screen.getByRole('alert')).toHaveTextContent('Save unavailable')
     expect(button).toBeEnabled()
-    expect(screen.getByTitle('Favorites')).toHaveTextContent('4')
-    expect(button).toHaveAttribute('aria-checked', 'true')
+    expect(button).toHaveTextContent('4')
+    expect(button).toHaveAttribute('aria-pressed', 'true')
     vi.mocked(removeFavorite).mockResolvedValueOnce({})
     fireEvent.click(button)
     await waitFor(() => expect(screen.queryByRole('link', { name: 'Favorite site' })).not.toBeInTheDocument())
@@ -78,8 +76,7 @@ describe('FavoritesPage request failures', () => {
   })
 })
 
-// The title comes before the sidebar's search, which a phone stacks above the
-// list.
+// The title comes before the search, which a phone stacks above the list.
 describe('FavoritesPage reading order', () => {
   it('puts the title before the search', async () => {
     renderFavorites()

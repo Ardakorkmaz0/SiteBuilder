@@ -35,11 +35,11 @@ export default function GuestGateDialog({ action, onClose }) {
         role="dialog"
         aria-modal="true"
         aria-label={t('An account is needed')}
-        className="w-full max-w-md overflow-hidden outline-none rounded-[var(--studio-radius-2xl)] border border-[var(--studio-border)] bg-[var(--studio-panel-raised)] shadow-[var(--studio-shadow-lg)]"
+        className="w-full max-w-md overflow-hidden outline-none rounded-xl border border-[var(--studio-border)] bg-[var(--studio-panel-raised)] shadow-[var(--studio-shadow-lg)]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="space-y-3 p-6">
-          <h2 className="text-lg font-bold text-[var(--studio-text)]">{t('An account is needed')}</h2>
+          <h2 className="font-[family-name:var(--font-display)] text-xl font-semibold tracking-[-0.04em] text-[var(--studio-text)]">{t('An account is needed')}</h2>
           <p className="text-sm text-[var(--studio-text-muted)]">
             {t(REASONS[action] || REASONS.publish)}
           </p>
@@ -47,7 +47,7 @@ export default function GuestGateDialog({ action, onClose }) {
             {t('Everything you have made so far comes with you: same sites, same drafts.')}
           </p>
         </div>
-        <div className="flex justify-end gap-2 border-t border-[var(--studio-border)] px-6 py-4">
+        <div className="flex justify-end gap-2 px-6 pb-6">
           <button type="button" onClick={onClose} className="ms-btn ms-btn-secondary">
             {t('Not now')}
           </button>

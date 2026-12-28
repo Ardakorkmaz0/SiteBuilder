@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef } from 'react'
+import { DESKTOP_DASHBOARD_QUERY } from '../utils/useCompactDashboard.js'
 
 const FOCUSABLE = 'button, a[href], input:not([type="hidden"]), select, textarea, iframe, [tabindex]'
 
@@ -25,6 +26,15 @@ function collapsedTransform(dialog, origin) {
 
 function prefersReducedMotion() {
   return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+}
+
+// The field a dialog opens on. On a phone that would raise the keyboard over
+// half of it, so there only a search opens on its field.
+function firstField(dialog) {
+  const typing = window.matchMedia?.(DESKTOP_DASHBOARD_QUERY).matches ?? true
+  return dialog.querySelector(typing
+    ? 'input:not([type="hidden"]):not(:disabled), textarea:not(:disabled)'
+    : 'input[type="search"]:not(:disabled)')
 }
 
 function runAnimation(state, element, frames, options) {
@@ -71,8 +81,7 @@ export function useDialogMotion({ open, origin, disabled = false, onClose }) {
     body.style.overflow = 'hidden'
 
     if (!dialog.contains(document.activeElement)) {
-      const firstInput = dialog.querySelector('input:not([type="hidden"]):not(:disabled), textarea:not(:disabled)')
-      const target = firstInput || focusableElements(dialog)[0] || dialog
+      const target = firstField(dialog) || focusableElements(dialog)[0] || dialog
       target.focus({ preventScroll: true })
     }
 

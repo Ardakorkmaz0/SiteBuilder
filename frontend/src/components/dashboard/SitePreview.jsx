@@ -1,25 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { getSite, getPublicSite } from '../../api/sites.js'
-import { schemaToResponsiveHtml } from '../../utils/responsiveHtml.js'
-import { withoutExecutableScripts } from '../../utils/htmlRuntime.js'
 import { useLanguage } from '../../i18n/useLanguage.js'
+import { builtPreview, loadPreview } from '../../utils/sitePreviewDocument.js'
 
 // A live, scaled-down thumbnail of a site's home page (the "Minecraft map"
 // under the title). Lazy: only fetches + renders once the card scrolls near
 // view (IntersectionObserver). Inert: scripts are stripped AND the iframe is
 // fully sandboxed, so a thumbnail can never run code or be clicked into. The
-// built document is cached per site id so re-mounts don't refetch.
+// built document is kept per site (utils/sitePreviewDocument.js).
 
 const LOGICAL_W = 1200
-const cache = new Map() // site.id -> html doc string
-const inflight = new Map() // `${source}:${site.id}` -> Promise<string>
-
-function buildDoc(site) {
-  // Where the home page is an HTML document it comes with the page; an old or a
-  // public site has it on the site.
-  const html = [site.html, site.schema?.pages?.[0]?.html].find((text) => text?.trim())
-  return withoutExecutableScripts(html || schemaToResponsiveHtml(site.schema, site.title))
-}
+const PHONE_W = 390
 
 // The owner's sharing image, when they chose one: the card shows what a shared
 // link shows. Only a web address or a site path; the server sends nothing else.
@@ -39,24 +29,30 @@ function imageFit(width, height) {
 
 // `framed={false}` drops the thumbnail's own border and rounding, for a card
 // that already frames it — a frame inside a frame reads as nesting for its
-// own sake.
+// own sake. `fill` takes the size of the box around it instead of a height;
+// `mobile` lays the page out at a phone's width.
 export default function SitePreview({
-  site, height = 150, source = 'owner', framed = true, logicalWidth = LOGICAL_W,
+  site, height = 150, source = 'owner', framed = true, fill = false, mobile = false,
 }) {
   const { t } = useLanguage()
   const boxRef = useRef(null)
   const [fetched, setFetched] = useState({ siteId: null, html: null, failed: false })
   const [visible, setVisible] = useState(false)
   const [width, setWidth] = useState(360)
+  const [boxHeight, setBoxHeight] = useState(0)
+  // The page a loaded frame shows. Until it has one the frame is plain white,
+  // which flashes on the dark theme.
+  const [drawn, setDrawn] = useState(null)
   // A broken image falls back to the live thumbnail rather than an empty box.
   const [failedImageSiteId, setFailedImageSiteId] = useState(null)
-  const doc = cache.get(site.id) || (fetched.siteId === site.id ? fetched.html : null)
+  const doc = builtPreview(site.id) || (fetched.siteId === site.id ? fetched.html : null)
   const failed = fetched.siteId === site.id && fetched.failed
   const imageFailed = failedImageSiteId === site.id
   const image = imageFailed ? '' : shareImage(site)
   // Whole until measured: a wrong guess then shows a margin, never a crop.
   const [fit, setFit] = useState('contain')
-  const compactThumb = height <= 64
+  const shownHeight = fill ? boxHeight : height
+  const compactThumb = shownHeight <= 64
 
   // Reveal when scrolled near the viewport.
   useEffect(() => {
@@ -75,45 +71,32 @@ export default function SitePreview({
     return () => io.disconnect()
   }, [visible])
 
-  // Track the box width so the page can be scaled to fit it.
+  // Track the box so the page can be scaled to fit it.
   useEffect(() => {
     const el = boxRef.current
     if (!el) return undefined
-    const update = () => setWidth(el.clientWidth || 360)
+    const update = () => {
+      setWidth(el.clientWidth || 360)
+      setBoxHeight(el.clientHeight)
+    }
     update()
     const ro = new ResizeObserver(update)
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
 
-  // Fetch + build the document once revealed (the mount initializer already
-  // served any cached doc, so a hit never reaches here). Concurrent previews
-  // for the same site share one request instead of firing duplicates.
+  // Fetch + build the document once revealed. One that is already built is
+  // drawn from the first render and never reaches here.
   useEffect(() => {
     if (!visible || doc || image) return undefined
     let alive = true
-    const key = `${source}:${site.id}`
-    let request = inflight.get(key)
-    if (!request) {
-      const fetcher = source === 'public' ? getPublicSite(site.slug) : getSite(site.id)
-      request = fetcher
-        .then((full) => {
-          const d = buildDoc(full)
-          cache.set(site.id, d)
-          return d
-        })
-        .finally(() => {
-          if (inflight.get(key) === request) inflight.delete(key)
-        })
-      inflight.set(key, request)
-    }
-    request
-      .then((d) => { if (alive) setFetched({ siteId: site.id, html: d, failed: false }) })
+    loadPreview(site, source)
+      .then((html) => { if (alive) setFetched({ siteId: site.id, html, failed: false }) })
       .catch(() => { if (alive) setFetched({ siteId: site.id, html: null, failed: true }) })
     return () => { alive = false }
-  }, [visible, doc, image, site.id, site.slug, source])
+  }, [visible, doc, image, site, source])
 
-  const targetWidth = logicalWidth || LOGICAL_W
+  const targetWidth = mobile ? PHONE_W : LOGICAL_W
   const scale = width / targetWidth
 
   return (
@@ -122,8 +105,8 @@ export default function SitePreview({
     // grid track sized by content, and the card and page overflow with it.
     <div
       ref={boxRef}
-      className={`relative w-full overflow-hidden bg-[var(--studio-control)] [contain:inline-size] ${framed ? 'rounded-xl border border-[var(--studio-border)]' : ''}`}
-      style={{ height }}
+      className={`relative w-full overflow-hidden bg-[var(--studio-control)] [contain:inline-size] ${framed && !fill ? 'rounded-xl border border-[var(--studio-border)]' : ''}`}
+      style={{ height: fill ? '100%' : height }}
     >
       {image ? (
         <img
@@ -143,9 +126,12 @@ export default function SitePreview({
           sandbox=""
           tabIndex={-1}
           aria-hidden
+          className="site-preview-frame"
+          data-drawn={drawn === doc || undefined}
+          onLoad={() => setDrawn(doc)}
           style={{
             width: targetWidth,
-            height: Math.round(height / (scale || 1)),
+            height: Math.ceil(shownHeight / (scale || 1)),
             border: 'none',
             transform: `scale(${scale})`,
             transformOrigin: 'top left',

@@ -29,6 +29,7 @@
   --studio-accent-text: #3a5bc7;
   --studio-accent-fill: #3358d4;
   --studio-accent-fill-hover: #2c4ec0;
+  --studio-on-fill: #ffffff;
   --studio-accent-soft: #edf2fe;
   --studio-accent-glow: transparent;
   --studio-on-accent: #ffffff;
@@ -47,6 +48,12 @@
   --studio-text-faint: #646872;
   --studio-success: #208368;
   --studio-success-soft: #e6f7ed;
+  --studio-warning: #8f5200;
+  --studio-warning-soft: #fefbe9;
+  --studio-danger: #c02b36;
+  --studio-danger-soft: #fff7f7;
+  --studio-info: #3a5bc7;
+  --studio-info-soft: #edf2fe;
   --studio-focus-ring: color-mix(in srgb, var(--studio-accent) 20%, transparent);
 
   /* Elevation belongs to floating menus and dialogs. Cards sit flat on 1px hairlines. */
@@ -71,8 +78,9 @@
   --studio-accent-hover: #afc4ff;
   --studio-accent-pressed: #3358d4;
   --studio-accent-text: #9eb1ff;
-  --studio-accent-fill: #3e63dd;
-  --studio-accent-fill-hover: #5472e4;
+  --studio-accent-fill: #a7bdff;
+  --studio-accent-fill-hover: #bccafc;
+  --studio-on-fill: #191d2c;
   --studio-accent-soft: #182449;
   --studio-accent-glow: transparent;
   --studio-on-accent: #ffffff;
@@ -91,6 +99,12 @@
   --studio-text-faint: #989da6;
   --studio-success: #3dd68c;
   --studio-success-soft: #112a21;
+  --studio-warning: #ffca16;
+  --studio-warning-soft: #302008;
+  --studio-danger: #ff9592;
+  --studio-danger-soft: #3b1219;
+  --studio-info: #9eb1ff;
+  --studio-info-soft: #182449;
   --studio-focus-ring: color-mix(in srgb, var(--studio-accent) 40%, transparent);
 
   --studio-shadow-sm: none;
@@ -104,13 +118,13 @@
    Fine pointers keep the denser desktop sizes. A published site drawn into
    [data-public-site-canvas] is never touched: its buttons are the owner's. */
 @media (pointer: coarse) {
-  :root[data-surface="app"] :is(main, header, nav, [role="dialog"]) :is(button, select, [role="button"], [role="tab"], [role="menuitem"], input:not([type="checkbox"], [type="radio"], [type="hidden"])):not([data-public-site-canvas] *) {
+  :root[data-surface="app"] :is(main, header, nav, [role="dialog"]) :is(button, select, [role="button"], [role="tab"], [role="menuitem"], input:not([type="checkbox"], [type="radio"], [type="hidden"])):not([data-public-site-canvas] *, .st :not(.st-plain *), .st-inline-search *, .st-sortbox *, [role="switch"]) {
     min-width: 44px;
     min-height: 44px;
   }
   /* Links laid out as controls. Inline links inside running text are left
      alone (min-height does nothing to an inline box anyway). */
-  :root[data-surface="app"] :is(main, header, nav, [role="dialog"]) a:not(:where(p, li, label) a):not([data-public-site-canvas] *) {
+  :root[data-surface="app"] :is(main, header, nav, [role="dialog"]) a:not(:where(p, li, label) a):not([data-public-site-canvas] *, .st :not(.st-plain *)) {
     min-width: 44px;
     min-height: 44px;
   }
@@ -125,12 +139,6 @@
     min-width: 44px;
     min-height: 44px;
     align-items: center;
-  }
-  :root[data-surface="app"] .dashboard-site-card-title-link {
-    width: 100%;
-  }
-  :root[data-surface="app"] .dashboard-site-card-pin {
-    right: calc(0.75rem + 44px + 0.5rem);
   }
 }
 
@@ -158,19 +166,19 @@
   :root[data-surface="app"] :is(.studio-btn-primary, .ms-btn-primary) {
     border-color: var(--studio-accent-fill);
     background: var(--studio-accent-fill);
-    color: var(--studio-on-accent);
+    color: var(--studio-on-fill);
     font-weight: 560;
     box-shadow: none;
   }
   :root[data-surface="app"] :is(.studio-btn-primary, .ms-btn-primary):hover:not(:disabled) {
     border-color: var(--studio-accent-fill-hover);
     background: var(--studio-accent-fill-hover);
-    color: var(--studio-on-accent);
+    color: var(--studio-on-fill);
     box-shadow: none;
     transform: none;
   }
   :root[data-surface="app"] :is(.studio-btn-primary, .ms-btn-primary):active:not(:disabled) {
-    background: var(--studio-accent-pressed);
+    background: var(--studio-accent-fill);
   }
   :root[data-surface="app"] :is(.studio-btn-secondary, .ms-btn:not(.ms-btn-primary):not(.ms-btn-subtle)) {
     border-color: var(--studio-border-strong);
@@ -192,19 +200,6 @@
   :root[data-surface="app"] .studio-btn-accent:hover:not(:disabled) {
     background: var(--studio-panel-muted);
     color: var(--studio-accent-text);
-  }
-
-  /* Refined borderless Studio avatar instead of bright-bordered circle. */
-  :root[data-surface="app"] .dashboard-avatar {
-    border: 0;
-    background: #e1e9ff;
-    color: #1f2d5c;
-    font-weight: 600;
-    letter-spacing: -0.02em;
-  }
-  :root[data-surface="app"][data-ui-theme="dark"] .dashboard-avatar {
-    background: #222e4c;
-    color: #d6e1ff;
   }
 
   /* Fields: crisp white well with a subtle edge. Focus is the brand colour. */
@@ -253,224 +248,11 @@
     border-radius: 5px;
   }
 
-  /* Header. The one blurred surface on these screens: content scrolls under
-     it, and the blur keeps what passes beneath legible. */
-  :root[data-surface="app"] .dashboard-header {
-    background: color-mix(in srgb, var(--studio-panel-raised) 92%, transparent);
-    backdrop-filter: blur(12px);
-  }
-  :root[data-surface="app"] .dashboard-primary-nav {
-    border-color: transparent;
-    border-radius: var(--studio-radius-sm);
-    background: transparent;
-    padding: 0;
-  }
-  :root[data-surface="app"] .dashboard-nav-link {
-    border-radius: var(--studio-radius-sm);
-    font-weight: 530;
-  }
-  :root[data-surface="app"] .dashboard-nav-link-active {
-    border-color: transparent;
-    background: var(--studio-accent-soft);
-    color: var(--studio-accent-text);
-    font-weight: 600;
-    box-shadow: none;
-  }
-  :root[data-surface="app"] .dashboard-account-trigger {
-    border-radius: var(--studio-radius-sm);
-    background: transparent;
-    border-color: transparent;
-  }
-  :root[data-surface="app"] .dashboard-account-trigger:is(:hover, [aria-expanded="true"]) {
-    border-color: var(--studio-border);
-    background: var(--studio-control);
-    box-shadow: none;
-  }
-  :root[data-surface="app"] .dashboard-search {
-    border-radius: var(--studio-radius-sm);
-    background: var(--studio-panel-raised);
-  }
-
   /* Surfaces: flat cards on 1px hairlines, no gradient fills or bouncy hover. */
   :root[data-surface="app"] :is(.dashboard-section-card, .dashboard-welcome, .ms-card) {
     border-radius: var(--studio-radius-lg);
     background: var(--studio-panel-raised);
     box-shadow: none;
-  }
-  :root[data-surface="app"] .dashboard-welcome {
-    border-color: var(--studio-border);
-    background: var(--studio-panel-raised);
-  }
-  :root[data-surface="app"] .dashboard-site-card {
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
-  }
-  :root[data-surface="app"] .dashboard-site-card-media {
-    padding: 0;
-    background: transparent;
-  }
-  :root[data-surface="app"] .dashboard-site-card-preview {
-    border: 1px solid var(--studio-border);
-    border-radius: 9px;
-    background: var(--studio-panel);
-    transition: border-color 140ms ease;
-  }
-  :root[data-surface="app"] .dashboard-site-card:hover .dashboard-site-card-preview {
-    border-color: var(--studio-border-strong);
-  }
-  :root[data-surface="app"] .dashboard-site-card-body {
-    padding: 10px 2px 0;
-  }
-  :root[data-surface="app"] .dashboard-workspace-project {
-    border: 1px solid var(--studio-border);
-    border-radius: var(--studio-radius-lg);
-    box-shadow: none;
-  }
-  :root[data-surface="app"] .dashboard-site-card-favorite,
-  :root[data-surface="app"] .dashboard-site-card-pin {
-    border-color: var(--studio-border);
-    border-radius: var(--studio-radius-sm);
-    background: var(--studio-panel-raised);
-    color: var(--studio-text-muted);
-    box-shadow: var(--studio-shadow-sm);
-    backdrop-filter: none;
-  }
-  :root[data-surface="app"] .dashboard-site-card-favorite:hover,
-  :root[data-surface="app"] .dashboard-site-card-pin:hover {
-    border-color: var(--studio-border-strong);
-    color: var(--studio-text);
-  }
-  :root[data-surface="app"] .dashboard-site-card-favorite-active {
-    border-color: var(--studio-border-strong);
-    background: var(--studio-panel-raised);
-    color: var(--studio-danger);
-  }
-  :root[data-surface="app"] .dashboard-site-card-pin-active {
-    border-color: var(--studio-border-strong);
-    background: var(--studio-panel-raised);
-    color: var(--studio-accent-text);
-  }
-  :root[data-surface="app"] .dashboard-site-card-pinned-badge {
-    border: 1px solid var(--studio-border);
-    border-radius: 5px;
-    background: var(--studio-panel-raised);
-    color: var(--studio-text);
-    font-weight: 560;
-    box-shadow: var(--studio-shadow-sm);
-  }
-  /* Quiet card actions: no blue-tinted pill boxes on every card. */
-  :root[data-surface="app"] .dashboard-site-card-remix,
-  :root[data-surface="app"] .dashboard-site-card-open {
-    min-height: 2rem;
-    border-radius: var(--studio-radius-sm);
-    font-size: 0.78125rem;
-    font-weight: 540;
-  }
-  :root[data-surface="app"] .dashboard-site-card-open {
-    min-width: auto;
-    border: 0;
-    background: transparent;
-    padding: 0.3rem 0.5rem;
-    color: var(--studio-text);
-  }
-  :root[data-surface="app"] .dashboard-site-card-open:hover {
-    background: var(--studio-control);
-    color: var(--studio-accent-text);
-  }
-  :root[data-surface="app"] .dashboard-site-card-open-icon {
-    width: auto;
-    height: auto;
-    border-radius: 0;
-    background: transparent;
-  }
-
-  /* Home: the greeting sits on the page itself; the project you will go back
-     to is the one framed object beside it. */
-  :root[data-surface="app"] .dashboard-workspace-primary {
-    min-height: 0;
-    border: 0;
-    background: transparent;
-    box-shadow: none;
-    padding: clamp(0.25rem, 2vw, 1.25rem) 0;
-  }
-  :root[data-surface="app"] .dashboard-workspace-project {
-    overflow: visible;
-  }
-  :root[data-surface="app"] .dashboard-workspace-preview {
-    overflow: hidden;
-    border-radius: calc(var(--studio-radius-lg) - 1px) calc(var(--studio-radius-lg) - 1px) 0 0;
-  }
-  :root[data-surface="app"] .dashboard-filter-rail {
-    border: 0;
-    background: transparent;
-    padding: 0;
-    box-shadow: none;
-  }
-
-  /* Labels are sentence case at reading size, never spaced-out capitals. */
-  :root[data-surface="app"] .dashboard-kicker,
-  :root[data-surface="app"] .dashboard-site-card-category {
-    color: var(--studio-text-muted);
-    font-size: 0.75rem;
-    font-weight: 550;
-    letter-spacing: -0.005em;
-    text-transform: none;
-  }
-
-  /* Status is plain inline text with a crisp 6px dot, never a pastel pill box. */
-  :root[data-surface="app"] .dashboard-status {
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    color: var(--studio-text-muted);
-    font-size: 0.75rem;
-    font-weight: 500;
-  }
-  :root[data-surface="app"] .dashboard-status-live {
-    border: 0;
-    background: transparent;
-    color: var(--studio-text-muted);
-  }
-  :root[data-surface="app"] .dashboard-status-live > span:first-child {
-    background: var(--studio-success);
-  }
-
-  /* The identity motif: the editor's selection frame, with its four corner
-     handles. It marks a thing of yours you can open and change, on hover and
-     on keyboard focus, and nowhere else. */
-  :root[data-surface="app"] .sb-frame {
-    position: relative;
-  }
-  :root[data-surface="app"] .sb-frame::after {
-    position: absolute;
-    z-index: 6;
-    inset: -5px;
-    border: 1px solid var(--studio-accent);
-    border-radius: 2px;
-    background:
-      linear-gradient(var(--studio-accent), var(--studio-accent)) left top / var(--sb-handle) var(--sb-handle) no-repeat,
-      linear-gradient(var(--studio-accent), var(--studio-accent)) right top / var(--sb-handle) var(--sb-handle) no-repeat,
-      linear-gradient(var(--studio-accent), var(--studio-accent)) left bottom / var(--sb-handle) var(--sb-handle) no-repeat,
-      linear-gradient(var(--studio-accent), var(--studio-accent)) right bottom / var(--sb-handle) var(--sb-handle) no-repeat;
-    content: "";
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 120ms var(--studio-motion-ease);
-  }
-  :root[data-surface="app"] .sb-frame:focus-within::after {
-    opacity: 1;
-  }
-  @media (hover: hover) and (pointer: fine) {
-    :root[data-surface="app"] .sb-frame:hover::after {
-      opacity: 1;
-    }
-  }
-  /* In dark mode the fill colour is too dim to read as a hairline. */
-  :root[data-surface="app"][data-ui-theme="dark"] .sb-frame::after {
-    --studio-accent: #8f8bf2;
   }
 
   /* Legacy auth buttons inherit the system too. */

@@ -1,12 +1,15 @@
-// The card's picture links to the editor too, but has no words: a keyboard or
-// screen reader met it as a link called nothing, once per project.
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
-import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import LanguageProvider from '../../i18n/LanguageProvider.jsx'
-import OwnerSiteCard from './OwnerSiteCard.jsx'
+import { OwnerSiteCard, OwnerSiteTable } from './OwnerSiteCard.jsx'
+import { setDesktopViewport } from '../../test/desktopViewport.js'
 import { focusoutWithoutRelatedTarget } from '../../test/focusoutWithoutRelatedTarget.js'
+
+const bakery = { id: 42, title: 'Bakery', slug: 'bakery', published: false }
+const ACTIONS = ['preview', 'edit', 'rename', 'togglePin', 'duplicate', 'exportProject', 'remove']
+let phoneViewport
 
 beforeAll(() => {
   // The preview waits to be on screen, and measures its box, before it draws.
@@ -18,98 +21,75 @@ beforeAll(() => {
   globalThis.ResizeObserver ??= Observer
 })
 
+beforeEach(() => {
+  localStorage.setItem('pwb_language', 'en')
+  phoneViewport = setDesktopViewport()
+})
+afterEach(() => phoneViewport())
+
+const spies = () => Object.fromEntries(ACTIONS.map((name) => [name, vi.fn()]))
+const menuButton = () => screen.getByRole('button', { name: 'Project actions: Bakery' })
+const inApp = (children) => render(<LanguageProvider><MemoryRouter>{children}</MemoryRouter></LanguageProvider>)
+
+function renderCard(props = {}) {
+  const actions = spies()
+  inApp(<><OwnerSiteCard site={bakery} actions={actions} {...props} /><button type="button">Next card</button></>)
+  return actions
+}
+
 describe('a project card', () => {
-  it('offers one named way into the editor', () => {
-    localStorage.setItem('pwb_language', 'en')
-    render(
-      <LanguageProvider>
-        <MemoryRouter>
-          <OwnerSiteCard site={{ id: 42, title: 'Bakery', slug: 'bakery', published: false, schema: { pages: [] } }} />
-        </MemoryRouter>
-      </LanguageProvider>,
-    )
-
-    const editorLinks = screen.getAllByRole('link').filter((link) => link.getAttribute('href') === '/editor/42')
-    expect(editorLinks).toHaveLength(1)
-    expect(editorLinks[0]).toHaveAccessibleName('Continue editing: Bakery')
-  })
-
-  it('closes its menu on Esc and gives the keyboard back to the menu button', () => {
-    localStorage.setItem('pwb_language', 'en')
-    render(
-      <LanguageProvider>
-        <MemoryRouter>
-          <OwnerSiteCard site={{ id: 42, title: 'Bakery', slug: 'bakery', published: false, schema: { pages: [] } }} />
-        </MemoryRouter>
-      </LanguageProvider>,
-    )
-    const trigger = screen.getByRole('button', { name: 'Project actions: Bakery' })
-    trigger.focus()
-    fireEvent.click(trigger)
-    screen.getByRole('menuitem', { name: 'Duplicate' }).focus()
-
-    fireEvent.keyDown(document.activeElement, { key: 'Escape' })
-
-    expect(screen.queryByRole('menu')).toBeNull()
-    expect(trigger).toHaveFocus()
+  // The picture linked to the editor too, but had no words: a screen reader met
+  // a link called nothing, once per project.
+  it('offers one named way into the editor, and a named preview', async () => {
+    const actions = renderCard()
+    const links = screen.getAllByRole('link').filter((link) => link.getAttribute('href') === '/editor/42')
+    expect(links).toHaveLength(1)
+    expect(links[0]).toHaveAccessibleName('Continue editing: Bakery')
+    await userEvent.click(screen.getByRole('button', { name: 'Preview site: Bakery' }))
+    expect(actions.preview).toHaveBeenCalledExactlyOnceWith(bakery, expect.anything())
   })
 })
 
+describe.each([['desktop menu', true], ['phone sheet', false]])('the actions in the %s', (_, desktop) => {
+  beforeEach(() => { if (!desktop) phoneViewport() })
 
-it('keeps editing, live view and all menu actions working in list view', async () => {
-  localStorage.setItem('pwb_language', 'en')
-  const user = userEvent.setup()
-  const onDuplicate = vi.fn()
-  const onExport = vi.fn()
-  const onDelete = vi.fn()
-  const onTogglePin = vi.fn()
-  render(<LanguageProvider><MemoryRouter>
-    <OwnerSiteCard view="list" site={{ id: 42, title: 'Bakery', slug: 'bakery', published: true }}
-      onDuplicate={onDuplicate} onExport={onExport} onDelete={onDelete} onTogglePin={onTogglePin} />
-  </MemoryRouter></LanguageProvider>)
-  expect(screen.getByRole('article', { name: 'Bakery' })).toHaveClass('owner-site-card-list')
-  expect(screen.getByRole('link', { name: 'Continue editing: Bakery' })).toHaveAttribute('href', '/editor/42')
-  const live = screen.getByRole('link', { name: /Open the live site at/ })
-  expect(live.getAttribute('href')).toMatch(/\/s\/bakery\/$/)
-  const trigger = screen.getByRole('button', { name: 'Project actions: Bakery' })
-  for (const [label, callback] of [['Pin project', onTogglePin], ['Duplicate', onDuplicate], ['Export project', onExport], ['Delete site', onDelete]]) {
-    await user.click(trigger)
-    await user.click(screen.getByRole('menuitem', { name: label, exact: true }))
-    expect(callback).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 42 }))
-    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
-    expect(trigger).toHaveFocus()
-  }
-})
+  it('runs the action chosen, with the site, and closes', async () => {
+    const user = userEvent.setup()
+    const actions = renderCard({ site: { ...bakery, published: true } })
+    for (const [label, name] of [
+      ['Preview', 'preview'], ['Continue editing', 'edit'], ['Rename', 'rename'], ['Pin project', 'togglePin'],
+      ['Duplicate site', 'duplicate'], ['Export project', 'exportProject'], ['Delete site', 'remove'],
+    ]) {
+      await user.click(menuButton())
+      expect(screen.getByRole('menuitem', { name: 'Open live site' }).getAttribute('href')).toMatch(/\/s\/bakery\/$/)
+      await user.click(screen.getByRole('menuitem', { name: label }))
+      expect(actions[name]).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 42 }), expect.anything())
+      await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
+    }
+  })
 
-it('moves through list actions with the keyboard and skips a pending duplicate', async () => {
-  localStorage.setItem('pwb_language', 'en')
-  const user = userEvent.setup()
-  render(<LanguageProvider><MemoryRouter>
-    <OwnerSiteCard view="list" busyAction="duplicate-42" site={{ id: 42, title: 'Bakery', slug: 'bakery', published: false }} />
-  </MemoryRouter></LanguageProvider>)
-  const trigger = screen.getByRole('button', { name: 'Project actions: Bakery' })
-  trigger.focus()
-  await user.keyboard('{ArrowDown}')
-  expect(screen.getByRole('menuitem', { name: 'Pin project' })).toHaveFocus()
-  expect(screen.getByRole('menuitem', { name: 'Duplicating…' })).toBeDisabled()
-  await user.keyboard('{ArrowDown}')
-  expect(screen.getByRole('menuitem', { name: 'Export project' })).toHaveFocus()
-  await user.keyboard('{End}')
-  expect(screen.getByRole('menuitem', { name: 'Delete site' })).toHaveFocus()
-  await user.keyboard('{Escape}')
-  expect(screen.queryByRole('menu')).not.toBeInTheDocument()
-  expect(trigger).toHaveFocus()
+  it('moves with the arrow keys, skips a pending action and gives focus back on Esc', async () => {
+    const user = userEvent.setup()
+    renderCard({ busyAction: 'duplicate-42' })
+    menuButton().focus()
+    await user.keyboard('{ArrowDown}')
+    expect(screen.getByRole('menuitem', { name: 'Preview' })).toHaveFocus()
+    expect(screen.getByRole('menuitem', { name: 'Duplicating…' })).toBeDisabled()
+    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}')
+    expect(screen.getByRole('menuitem', { name: 'Export project' })).toHaveFocus()
+    await user.keyboard('{End}')
+    expect(screen.getByRole('menuitem', { name: 'Delete site' })).toHaveFocus()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
+    expect(menuButton()).toHaveFocus()
+  })
 })
 
 // Tab past the last item must close the menu, not leave it over the next card.
 it('closes its menu when Tab moves on past it', async () => {
-  localStorage.setItem('pwb_language', 'en')
   const user = userEvent.setup()
-  render(<LanguageProvider><MemoryRouter>
-    <OwnerSiteCard site={{ id: 42, title: 'Bakery', slug: 'bakery', published: false }} />
-    <button type="button">Next card</button>
-  </MemoryRouter></LanguageProvider>)
-  screen.getByRole('button', { name: 'Project actions: Bakery' }).focus()
+  renderCard()
+  menuButton().focus()
   await user.keyboard('{ArrowDown}{End}')
   expect(screen.getByRole('menuitem', { name: 'Delete site' })).toHaveFocus()
   const restore = focusoutWithoutRelatedTarget()
@@ -120,4 +100,16 @@ it('closes its menu when Tab moves on past it', async () => {
   } finally {
     restore()
   }
+})
+
+it('has the same way in and the same menu in the list view', async () => {
+  const user = userEvent.setup()
+  const actions = spies()
+  inApp(<OwnerSiteTable sites={[bakery]} pinnedIds={new Set([42])} actions={actions} />)
+  expect(screen.getByRole('article', { name: 'Bakery' })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Continue editing: Bakery' })).toHaveAttribute('href', '/editor/42')
+  await user.click(menuButton())
+  expect(screen.queryByRole('menuitem', { name: 'Open live site' })).not.toBeInTheDocument()
+  await user.click(screen.getByRole('menuitem', { name: 'Unpin project' }))
+  expect(actions.togglePin).toHaveBeenCalledOnce()
 })

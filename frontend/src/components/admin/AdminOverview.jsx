@@ -116,7 +116,7 @@ export default function AdminOverview({ days, onDays, onOpen }) {
             ]}
           />
           <div className="mt-6 grid gap-4 lg:grid-cols-3">
-            <section className="dashboard-section-card p-5 lg:col-span-2">
+            <section className="st-panel-card p-5 lg:col-span-2">
               <h3 className="font-semibold text-[var(--studio-text)]">{t('Which sites were visited most in this range?')}</h3>
               {traffic.top_sites.length === 0 ? (
                 <p className="mt-3 text-sm text-[var(--studio-text-muted)]">{t('No visits in this range.')}</p>
@@ -166,8 +166,8 @@ export default function AdminOverview({ days, onDays, onOpen }) {
           />
         </section>
 
-        <div className="grid gap-4 lg:grid-cols-3">
-          <section className="dashboard-section-card p-5">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          <section className="st-panel-card p-5">
             <h3 className="font-semibold text-[var(--studio-text)]">{t('Newest accounts')}</h3>
             <ul className="mt-3 divide-y divide-[var(--studio-border)]">
               {data.recent_users.map((user) => (
@@ -181,7 +181,7 @@ export default function AdminOverview({ days, onDays, onOpen }) {
               ))}
             </ul>
           </section>
-          <section className="dashboard-section-card p-5">
+          <section className="st-panel-card p-5">
             <h3 className="font-semibold text-[var(--studio-text)]">{t('Newest sites')}</h3>
             <ul className="mt-3 divide-y divide-[var(--studio-border)]">
               {data.recent_sites.map((site) => (
@@ -192,7 +192,7 @@ export default function AdminOverview({ days, onDays, onOpen }) {
               ))}
             </ul>
           </section>
-          <section className="dashboard-section-card p-5">
+          <section className="st-panel-card p-5">
             <div className="flex items-baseline justify-between gap-3">
               <h3 className="font-semibold text-[var(--studio-text)]">{t('Latest admin actions')}</h3>
               <button type="button" onClick={() => onOpen('activity')} className="text-sm font-medium text-[var(--studio-accent-text)] hover:underline">{t('All')}</button>

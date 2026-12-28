@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { getAdminSite, listAdminSites, moderateSite, pinSite } from '../../api/admin.js'
 import { useAuthStore } from '../../store/authStore.js'
 import { apiError } from '../../utils/errors.js'
+import StudioIcon from '../dashboard/StudioIcon.jsx'
 import { useLanguage } from '../../i18n/useLanguage.js'
 import {
   BarList,
@@ -69,41 +70,41 @@ export function SiteList({ onOpen }) {
         <Empty title={q ? t('No site matches “{q}”.', { q }) : t('No sites in this filter.')} />
       ) : (
         <>
-          <div className="hidden overflow-x-auto md:block">
-            <table className="w-full text-left text-sm">
-              <thead className="text-xs text-[var(--studio-text-muted)]">
-                <tr className="border-b border-[var(--studio-border)]">
-                  <th className="py-2 pr-4 font-medium">{t('Site')}</th>
-                  <th className="py-2 pr-4 font-medium">{t('Owner')}</th>
-                  <th className="py-2 pr-4 font-medium">{t('Status')}</th>
-                  <th className="py-2 pr-4 text-right font-medium">{t('Views')}</th>
-                  <th className="py-2 pr-4 text-right font-medium">{t('Visits, 30 days')}</th>
-                  <th className="py-2 pr-4 text-right font-medium">{t('Favorites')}</th>
-                  <th className="py-2 font-medium">{t('Updated')}</th>
+          <div className="hidden overflow-x-auto min-[921px]:block">
+            <table className="st-admin-table">
+              <thead>
+                <tr>
+                  <th>{t('Site')}</th>
+                  <th>{t('Owner')}</th>
+                  <th>{t('Status')}</th>
+                  <th className="text-right">{t('Views')}</th>
+                  <th className="text-right">{t('Visits, 30 days')}</th>
+                  <th className="text-right">{t('Favorites')}</th>
+                  <th>{t('Updated')}</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((site) => (
-                  <tr key={site.id} className="border-b border-[var(--studio-border)] align-middle">
-                    <td className="max-w-[18rem] py-2 pr-4">
+                  <tr key={site.id}>
+                    <td className="max-w-[18rem]">
                       <button type="button" onClick={() => onOpen(site.id)} className="block max-w-full truncate text-left font-medium text-[var(--studio-text)] hover:underline">{site.title}</button>
                       <span className="block truncate text-xs text-[var(--studio-text-muted)]">/site/{site.slug}{site.custom_domain ? ` · ${site.custom_domain}` : ''}</span>
                     </td>
-                    <td className="py-2 pr-4 text-[var(--studio-text-muted)]">@{site.owner.username}</td>
-                    <td className="py-2 pr-4"><span className="flex flex-wrap gap-1"><SiteChips site={site} /></span></td>
-                    <td className="py-2 pr-4 text-right tabular-nums">{formatNumber(site.view_count, language)}</td>
-                    <td className="py-2 pr-4 text-right tabular-nums">{formatNumber(site.visits_30d, language)}</td>
-                    <td className="py-2 pr-4 text-right tabular-nums">{formatNumber(site.favorites, language)}</td>
-                    <td className="py-2 whitespace-nowrap text-[var(--studio-text-muted)]">{formatRelative(site.updated_at, language)}</td>
+                    <td className="text-[var(--studio-text-muted)]">@{site.owner.username}</td>
+                    <td><span className="flex flex-wrap gap-1"><SiteChips site={site} /></span></td>
+                    <td className="text-right tabular-nums">{formatNumber(site.view_count, language)}</td>
+                    <td className="text-right tabular-nums">{formatNumber(site.visits_30d, language)}</td>
+                    <td className="text-right tabular-nums">{formatNumber(site.favorites, language)}</td>
+                    <td className="whitespace-nowrap text-[var(--studio-text-muted)]">{formatRelative(site.updated_at, language)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <ul className="space-y-2 md:hidden">
+          <ul className="space-y-2 min-[921px]:hidden">
             {rows.map((site) => (
               <li key={site.id}>
-                <button type="button" onClick={() => onOpen(site.id)} className="dashboard-section-card block w-full p-3 text-left">
+                <button type="button" onClick={() => onOpen(site.id)} className="st-panel-card block w-full p-3 text-left">
                   <span className="block truncate font-medium text-[var(--studio-text)]">{site.title}</span>
                   <span className="block truncate text-xs text-[var(--studio-text-muted)]">@{site.owner.username} · {t('{count} views', { count: formatNumber(site.view_count, language) })}</span>
                   <span className="mt-1 flex flex-wrap gap-1"><SiteChips site={site} /></span>
@@ -140,7 +141,7 @@ export function SiteDetail({ id, onBack, onOpenAccount, onDeleted }) {
     }
   }
 
-  const back = <button type="button" onClick={onBack} className="mb-4 text-sm font-medium text-[var(--studio-text-muted)] hover:text-[var(--studio-text)]">&larr; {t('All sites')}</button>
+  const back = <button type="button" onClick={onBack} className="st-textbtn st-admin-back"><StudioIcon name="left" size={15} /> {t('All sites')}</button>
   if (loading) return <>{back}<Loading /></>
   if (error) return <>{back}<ErrorBox message={error} onRetry={reload} /></>
 
@@ -173,7 +174,7 @@ export function SiteDetail({ id, onBack, onOpenAccount, onDeleted }) {
               type="button"
               disabled={busy === 'unpublish'}
               onClick={() => act('unpublish', t('Take “{title}” down? It leaves Explore and its address, and the owner cannot publish it again until you lift this.', { title: site.title }), () => moderateSite(site.id, 'unpublish'))}
-              className="studio-btn border-[color-mix(in_srgb,var(--studio-warning)_50%,var(--studio-border))] text-[var(--studio-warning)] hover:bg-[var(--studio-warning-soft)]"
+              className="studio-btn st-admin-warning"
             >
               {t('Take down')}
             </button>
@@ -187,7 +188,7 @@ export function SiteDetail({ id, onBack, onOpenAccount, onDeleted }) {
             type="button"
             disabled={busy === 'delete'}
             onClick={() => act('delete', t('Delete “{title}” for good? Its pages, versions, form submissions and comments go with it. This cannot be undone.', { title: site.title }), () => moderateSite(site.id, 'delete'))}
-            className="studio-btn border-[color-mix(in_srgb,var(--studio-danger)_45%,var(--studio-border))] text-[var(--studio-danger)] hover:bg-[var(--studio-danger-soft)]"
+            className="studio-btn st-admin-danger"
           >
             {t('Delete')}
           </button>
@@ -199,7 +200,7 @@ export function SiteDetail({ id, onBack, onOpenAccount, onDeleted }) {
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,0.7fr)]">
         <div className="space-y-6">
           <DailyChart question={t('How many visits did this site get each day?')} series={site.traffic.series} emptyNote={t('No visits in the last 30 days.')} />
-          <section className="dashboard-section-card p-5">
+          <section className="st-panel-card p-5">
             <h3 className="mb-4 font-semibold text-[var(--studio-text)]">{t('Numbers')}</h3>
             <Figures
               label={t('Numbers')}
@@ -234,7 +235,7 @@ export function SiteDetail({ id, onBack, onOpenAccount, onDeleted }) {
         </div>
 
         <div className="space-y-6">
-          <section className="dashboard-section-card p-5">
+          <section className="st-panel-card p-5">
             <h3 className="mb-4 font-semibold text-[var(--studio-text)]">{t('Details')}</h3>
             <Facts items={[
               [t('Editor'), site.kind === 'html' ? 'HTML' : t('Visual editor')],
@@ -249,7 +250,7 @@ export function SiteDetail({ id, onBack, onOpenAccount, onDeleted }) {
               site.tags?.length > 0 && [t('Tags'), site.tags.join(', ')],
             ]} />
           </section>
-          <section className="dashboard-section-card p-5">
+          <section className="st-panel-card p-5">
             <h3 className="mb-3 font-semibold text-[var(--studio-text)]">{t('Reports')}</h3>
             {site.reports.length === 0 ? <p className="text-sm text-[var(--studio-text-muted)]">{t('Nobody has reported this site.')}</p> : (
               <ul className="space-y-3">
@@ -266,7 +267,7 @@ export function SiteDetail({ id, onBack, onOpenAccount, onDeleted }) {
               </ul>
             )}
           </section>
-          <section className="dashboard-section-card p-5">
+          <section className="st-panel-card p-5">
             <h3 className="mb-3 font-semibold text-[var(--studio-text)]">{t('Admin history')}</h3>
             <History entries={site.history} />
           </section>

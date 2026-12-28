@@ -24,12 +24,11 @@ import { useLanguage } from '../../i18n/useLanguage.js'
 import { apiError } from '../../utils/errors.js'
 import { sharedBlockHtml } from '../../utils/componentExport.js'
 import { STATIC_HTML_SANDBOX } from '../../utils/htmlRuntime.js'
-import { SPOTLIGHT_Z } from '../editor/spotlight.js'
-import { useEscapeToClose } from '../../ui/useEscapeToClose.js'
+import StudioDialog from '../dashboard/StudioDialog.jsx'
 
 const NEW_SITE = '__new__'
 
-export default function UseComponentDialog({ component, onClose, onUsed }) {
+export default function UseComponentDialog({ component, origin, onClose, onUsed }) {
   const { t } = useLanguage()
   const navigate = useNavigate()
   const [sites, setSites] = useState(null)
@@ -39,7 +38,6 @@ export default function UseComponentDialog({ component, onClose, onUsed }) {
   const [chosenPage, setChosenPage] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  useEscapeToClose(!!component, () => onClose?.())
 
   // No sites yet → the new-site option IS the default, not a dead end.
   const siteId = chosenSite || (sites?.[0] ? String(sites[0].id) : sites ? NEW_SITE : '')
@@ -77,8 +75,6 @@ export default function UseComponentDialog({ component, onClose, onUsed }) {
     return () => { cancelled = true }
   }, [siteId])
 
-  if (!component) return null
-
   const add = async () => {
     if (busy || !siteId) return
     setBusy(true)
@@ -106,107 +102,57 @@ export default function UseComponentDialog({ component, onClose, onUsed }) {
   }
 
   return (
-    <div
-      className="studio-theme-surface fixed inset-0 flex items-center justify-center p-4"
-      style={{ zIndex: SPOTLIGHT_Z }}
-      role="dialog"
-      aria-modal="true"
-      aria-label={t('Add to one of your sites')}
-    >
-      <button
-        type="button"
-        aria-label={t('Close')}
-        onClick={onClose}
-        className="absolute inset-0 cursor-default border-0 bg-[color-mix(in_srgb,var(--studio-shell)_72%,transparent)] backdrop-blur-md"
-      />
-      <div className="relative z-10 w-full max-w-md overflow-hidden rounded-2xl border border-[var(--studio-border-strong)] bg-[var(--studio-panel)] shadow-[var(--studio-shadow-menu)]">
-        <div className="border-b border-[var(--studio-border)] px-4 py-3">
-          <h2 className="text-sm font-semibold text-[var(--studio-text)]">{t('Add to one of your sites')}</h2>
-          <p className="mt-0.5 truncate text-xs text-[var(--studio-text-muted)]">{component.title}</p>
-        </div>
-
-        {/* What is about to be added, not just its name. */}
-        <iframe
-          title={t('What you are adding')}
-          srcDoc={`<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0;padding:12px;font-family:system-ui}</style></head><body>${sharedBlockHtml(component)}</body></html>`}
-          sandbox={STATIC_HTML_SANDBOX}
-          className="block h-32 w-full border-0 border-b border-[var(--studio-border)] bg-white"
-        />
-
-        <div className="space-y-3 p-4">
-          {sites === null ? (
-            <p className="text-xs text-[var(--studio-text-muted)]">{t('Loading…')}</p>
-          ) : (
+    <StudioDialog title={t('Add to one of your sites')} origin={origin} disabled={busy} onClose={onClose}>
+      {(requestClose) => (
+        <form onSubmit={(event) => { event.preventDefault(); add() }}>
+          <p className="st-dialog-about">{component.title}</p>
+          {/* What is about to be added, not just its name. */}
+          <iframe
+            title={t('What you are adding')}
+            srcDoc={`<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0;padding:12px;font-family:system-ui}</style></head><body>${sharedBlockHtml(component)}</body></html>`}
+            sandbox={STATIC_HTML_SANDBOX}
+            className="st-adding-frame"
+          />
+          {sites === null ? <p className="st-dialog-about">{t('Loading…')}</p> : (
             <>
-              <label className="block">
-                <span className="mb-1 block text-xs font-medium text-[var(--studio-text-muted)]">{t('Site')}</span>
+              <label className="st-formlabel">
+                {t('Site')}
                 {/* Drawn once the sites are in; the keyboard moves here then. */}
-                <select
-                  autoFocus
-                  value={siteId}
-                  onChange={(event) => setChosenSite(event.target.value)}
-                  className="studio-input w-full px-3 py-2 text-sm"
-                >
-                  {sites.map((site) => (
-                    <option key={site.id} value={site.id}>{site.title}</option>
-                  ))}
+                <select autoFocus value={siteId} onChange={(event) => setChosenSite(event.target.value)}>
+                  {sites.map((site) => <option key={site.id} value={site.id}>{site.title}</option>)}
                   <option value={NEW_SITE}>{t('+ A new site')}</option>
                 </select>
               </label>
-
               {makingNew && (
-                <label className="block">
-                  <span className="mb-1 block text-xs font-medium text-[var(--studio-text-muted)]">{t('Name the new site')}</span>
-                  <input
-                    value={newTitle}
-                    onChange={(event) => setNewTitle(event.target.value)}
-                    placeholder={t('My new site')}
-                    maxLength={120}
-                    className="studio-input w-full px-3 py-2 text-sm"
-                  />
+                <label className="st-formlabel">
+                  {t('Name the new site')}
+                  <input value={newTitle} onChange={(event) => setNewTitle(event.target.value)} placeholder={t('My new site')} maxLength={120} />
                 </label>
               )}
-
               {!makingNew && pages.length > 1 && (
-                <label className="block">
-                  <span className="mb-1 block text-xs font-medium text-[var(--studio-text-muted)]">{t('Page')}</span>
-                  <select
-                    value={pageId}
-                    onChange={(event) => setChosenPage(event.target.value)}
-                    className="studio-input w-full px-3 py-2 text-sm"
-                  >
-                    {pages.map((page) => (
-                      <option key={page.id} value={page.id}>{page.name || page.id}</option>
-                    ))}
+                <label className="st-formlabel">
+                  {t('Page')}
+                  <select value={pageId} onChange={(event) => setChosenPage(event.target.value)}>
+                    {pages.map((page) => <option key={page.id} value={page.id}>{page.name || page.id}</option>)}
                   </select>
                 </label>
               )}
-
-              <p className="rounded-lg border border-[var(--studio-border)] bg-[var(--studio-panel-raised)] px-3 py-2 text-[11px] leading-relaxed text-[var(--studio-text-muted)]">
+              <p className="st-block-note">
                 {makingNew
                   ? t('A new draft site is created with this block on its home page.')
                   : t('A copy is added below whatever is already on the page. It is yours to edit — later changes by the author do not reach it.')}
               </p>
             </>
           )}
-
-          {error && <p role="alert" className="studio-status-danger rounded-lg border px-3 py-2 text-xs">{error}</p>}
-        </div>
-
-        <div className="flex gap-2 border-t border-[var(--studio-border)] p-3">
-          <button type="button" onClick={onClose} className="studio-btn studio-btn-secondary px-4 py-2 text-sm">
-            {t('Cancel')}
-          </button>
-          <button
-            type="button"
-            onClick={add}
-            disabled={busy || !siteId}
-            className="studio-btn studio-btn-accent ms-auto px-4 py-2 text-sm disabled:opacity-40"
-          >
-            {busy ? t('Adding…') : makingNew ? t('Create site and add') : t('Add to my site')}
-          </button>
-        </div>
-      </div>
-    </div>
+          {error && <p role="alert" className="st-field-error">{error}</p>}
+          <div className="st-formend">
+            <button type="button" className="st-btn st-outline st-quiet" disabled={busy} onClick={requestClose}>{t('Cancel')}</button>
+            <button type="submit" className="st-btn st-primary" disabled={busy || !siteId}>
+              {busy ? t('Adding…') : makingNew ? t('Create site and add') : t('Add to my site')}
+            </button>
+          </div>
+        </form>
+      )}
+    </StudioDialog>
   )
 }

@@ -8,6 +8,7 @@
 // notice is text, so it has its own Save.
 import { useId, useState } from 'react'
 import { updateSettings } from '../../api/admin.js'
+import StudioIcon from '../dashboard/StudioIcon.jsx'
 import { useLanguage } from '../../i18n/useLanguage.js'
 import { AI_PROVIDERS, suggestedModelsFor } from '../../utils/aiProviders.js'
 import { apiError } from '../../utils/errors.js'
@@ -23,13 +24,13 @@ function Switch({ on, onChange, disabled, label }) {
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!on)}
-      className={`relative h-5 w-9 shrink-0 rounded-full border transition disabled:cursor-not-allowed disabled:opacity-50 ${
+      className={`st-switch relative h-5 w-9 shrink-0 rounded-full border transition disabled:cursor-not-allowed disabled:opacity-50 ${
         on
-          ? 'border-[var(--studio-success)] bg-[var(--studio-success)]'
+          ? 'border-[var(--studio-accent-fill)] bg-[var(--studio-accent-fill)]'
           : 'border-[var(--studio-border-strong)] bg-[var(--studio-panel-raised)]'
       }`}
     >
-      <span className={`absolute top-px h-4 w-4 rounded-full bg-white shadow-sm transition-[left] ${on ? 'left-[17px]' : 'left-px'}`} />
+      <span className={`absolute top-px h-4 w-4 rounded-full transition-[left] ${on ? 'left-[17px] bg-[var(--studio-on-fill)]' : 'left-px bg-[var(--studio-text-faint)]'}`} />
     </button>
   )
 }
@@ -83,7 +84,7 @@ export default function AdminAiSettings({ data, onSaved }) {
   const offered = AI_PROVIDERS.filter((p) => providerOn(p) && serverCanServe(p))
 
   return (
-    <section className="ms-card space-y-4 p-6" aria-labelledby="admin-ai-heading">
+    <section className="st-panel-card space-y-4 p-5" aria-labelledby="admin-ai-heading">
       <div className="flex items-start justify-between gap-4">
         <div>
           <h2 id="admin-ai-heading" className="text-base font-semibold text-[var(--studio-text)]">{t('AI assistant')}</h2>
@@ -114,7 +115,7 @@ export default function AdminAiSettings({ data, onSaved }) {
           const allHidden = models.length > 0 && models.every((m) => hiddenIds.includes(m.id))
           const canServe = serverCanServe(p)
           return (
-            <div key={p.id} className="rounded-lg border border-[var(--studio-border)] bg-[var(--studio-panel)]">
+            <div key={p.id} className="rounded-lg border border-[var(--studio-border)] bg-[var(--studio-panel-muted)]">
               <div className="flex items-center gap-3 px-3 py-2.5">
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium text-[var(--studio-text)]">{providerName(p)}</p>
@@ -131,9 +132,9 @@ export default function AdminAiSettings({ data, onSaved }) {
                   type="button"
                   onClick={() => setOpen(open === p.id ? '' : p.id)}
                   aria-expanded={open === p.id}
-                  className="text-xs font-medium text-[var(--studio-text-muted)] hover:text-[var(--studio-text)]"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[var(--studio-text-muted)] hover:text-[var(--studio-text)]"
                 >
-                  {t('Models')}
+                  {t('Models')} <StudioIcon name="down" size={14} />
                 </button>
                 <Switch
                   on={providerOn(p) && canServe}
@@ -185,7 +186,7 @@ export default function AdminAiSettings({ data, onSaved }) {
                         placeholder={t('Hide another model id, e.g. vendor/model-name')}
                         aria-label={t('Model id to hide')}
                       />
-                      <button type="submit" disabled={!!busy || !MODEL_ID.test((extraModel[p.id] || '').trim())} className="ms-btn shrink-0 px-3 text-xs">
+                      <button type="submit" disabled={!!busy || !MODEL_ID.test((extraModel[p.id] || '').trim())} className="st-btn st-outline shrink-0">
                         {t('Hide')}
                       </button>
                     </form>
@@ -198,10 +199,11 @@ export default function AdminAiSettings({ data, onSaved }) {
 
         <div className="pt-2">
           <label htmlFor={`${id}-start`} className="mb-1 block text-sm font-medium text-[var(--studio-text)]">{t('Start provider')}</label>
+          <span className="relative block">
           <select
             id={`${id}-start`}
             aria-describedby={`${id}-start-hint`}
-            className="ms-input w-full"
+            className="ms-input w-full appearance-none pr-9"
             value={offered.some((p) => p.id === data.ai_default_provider) ? data.ai_default_provider : ''}
             disabled={!!busy}
             onChange={(e) => save('ai_default_provider', e.target.value, t('Start provider saved'))}
@@ -209,6 +211,8 @@ export default function AdminAiSettings({ data, onSaved }) {
             <option value="">{t('The first one listed')}</option>
             {offered.map((p) => <option key={p.id} value={p.id}>{providerName(p)}</option>)}
           </select>
+          <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[var(--studio-text-muted)]"><StudioIcon name="down" size={16} /></span>
+          </span>
           <span id={`${id}-start-hint`} className="mt-1 block text-xs text-[var(--studio-text-faint)]">{t('Where a user who has not chosen a provider starts, and where someone lands when their provider is switched off.')}</span>
         </div>
       </div>
@@ -234,7 +238,7 @@ export default function AdminAiSettings({ data, onSaved }) {
           />
           <span id={`${id}-notice-hint`} className="mt-1 block text-xs text-[var(--studio-text-faint)]">{t('Shown at the top of every AI panel. Leave it empty to show nothing.')} {notice.length}/300</span>
         </div>
-        <button type="submit" disabled={!!busy || notice.trim() === (data.ai_notice || '')} className="ms-btn px-4 py-2 text-sm">
+        <button type="submit" disabled={!!busy || notice.trim() === (data.ai_notice || '')} className="st-btn st-outline">
           {t('Save notice')}
         </button>
       </form>

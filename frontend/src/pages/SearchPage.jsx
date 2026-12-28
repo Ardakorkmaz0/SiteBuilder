@@ -1,19 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { searchDashboard } from '../api/search.js'
-import { addFavorite, removeFavorite } from '../api/explore.js'
-import DashboardHeader from '../components/dashboard/DashboardHeader.jsx'
 import DashboardGlobalSearch from '../components/dashboard/DashboardGlobalSearch.jsx'
 import ExploreCard from '../components/dashboard/ExploreCard.jsx'
 import SearchPeople from '../components/dashboard/SearchPeople.jsx'
-import WorkspaceLayout from '../components/dashboard/WorkspaceLayout.jsx'
-import DashboardEmptyState from '../components/dashboard/DashboardEmptyState.jsx'
-import { useCompactDashboard } from '../utils/useCompactDashboard.js'
+import StudioShell from '../components/dashboard/StudioShell.jsx'
+import { EmptyState, LoadFailed, Notice } from '../components/dashboard/studioParts.jsx'
 import { useLanguage } from '../i18n/useLanguage.js'
 import { useDocumentTitle } from '../utils/useDocumentTitle.js'
-import '../ui/studio-pages.css'
+import { useFavoriteToggle } from '../utils/useFavoriteToggle.js'
 
-function SearchResults({ query, type, filterProps, heading, compact }) {
+const FILTERS = [['all', 'All'], ['users', 'Users'], ['sites', 'Sites']]
+
+const addNew = (current, added) => [
+  ...current, ...added.filter((item) => !current.some((previous) => previous.id === item.id)),
+]
+
+function SearchResults({ query, type, filterProps }) {
   const { t } = useLanguage()
   const [data, setData] = useState(null)
   const [failed, setFailed] = useState(false)
@@ -21,9 +24,13 @@ function SearchResults({ query, type, filterProps, heading, compact }) {
   const [loadingMore, setLoadingMore] = useState(false)
   const [moreFailed, setMoreFailed] = useState(false)
   const [favoriteFailed, setFavoriteFailed] = useState(false)
-  const pendingFavorites = useRef(new Set())
   const pendingPage = useRef(false)
   const validQuery = query.length >= 2
+  const { favoritingIds, toggleFavorite } = useFavoriteToggle({
+    onStart: () => setFavoriteFailed(false),
+    onSaved: (change) => setData((current) => ({ ...current, sites: current.sites.map(change) })),
+    onFailed: () => setFavoriteFailed(true),
+  })
 
   useEffect(() => {
     if (!validQuery) return
@@ -43,8 +50,8 @@ function SearchResults({ query, type, filterProps, heading, compact }) {
       const response = await searchDashboard(query, { mode: 'results', type, page: data.page + 1 })
       setData((current) => ({
         ...response,
-        users: [...current.users, ...response.users.filter((user) => !current.users.some((previous) => previous.id === user.id))],
-        sites: [...current.sites, ...response.sites.filter((site) => !current.sites.some((previous) => previous.id === site.id))],
+        users: addNew(current.users, response.users),
+        sites: addNew(current.sites, response.sites),
       }))
     } catch {
       setMoreFailed(true)
@@ -54,126 +61,58 @@ function SearchResults({ query, type, filterProps, heading, compact }) {
     }
   }
 
-  async function onToggleFav(site) {
-    if (pendingFavorites.current.has(site.id)) return
-    pendingFavorites.current.add(site.id)
-    setFavoriteFailed(false)
-    try {
-      if (site.is_favorited) await removeFavorite(site.id)
-      else await addFavorite(site.id)
-      setData((current) => ({ ...current, sites: current.sites.map((item) => item.id === site.id ? {
-        ...item,
-        is_favorited: !site.is_favorited,
-        favorite_count: Math.max(0, item.favorite_count + (site.is_favorited ? -1 : 1)),
-      } : item) }))
-    } catch {
-      setFavoriteFailed(true)
-    } finally {
-      pendingFavorites.current.delete(site.id)
-    }
-  }
-
-  const filters = [{ value: 'all', label: t('All') }, { value: 'users', label: t('Users') }, { value: 'sites', label: t('Sites') }]
-  const counts = data?.counts
-  if (!compact) {
-    return (
-      <>
-        <div className="studio-tools-bar">
-          <div className="studio-tab-rail" role="group" aria-label={t('Search filters')}>
-            {filters.map((filter) => {
-              const count = counts && (filter.value === 'all' ? counts.users + counts.sites : counts[filter.value])
-              return (
-                <button key={filter.value} type="button" {...filterProps(filter.value)} className="studio-tab-btn">
-                  {filter.label}{' '}
-                  {count !== undefined && <span className="studio-tab-count">{count}</span>}
-                </button>
-              )
-            })}
-          </div>
-        </div>
-
-        {!validQuery ? <p className="dashboard-section-card p-8 text-sm text-[var(--studio-text-muted)]">{t('Type at least 2 characters to search.')}</p>
-          : failed ? (
-            <div role="alert" className="dashboard-section-card p-8 text-center">
-              <p className="mb-4 text-sm text-[var(--studio-text-muted)]">{t('Search could not be completed.')}</p>
-              <button className="studio-btn studio-btn-secondary px-4" onClick={() => { setFailed(false); setRetry((value) => value + 1) }}>{t('Try again')}</button>
-            </div>
-          ) : !data ? <p role="status" className="py-12 text-center text-sm text-[var(--studio-text-muted)]">{t('Searching…')}</p>
-            : (
-              <div className="space-y-7">
-                {favoriteFailed && <p role="alert" className="studio-status-danger rounded-xl border p-3 text-sm">{t('Could not update favorite. Please try again.')}</p>}
-                {type !== 'sites' && (
-                  <section className="dashboard-section-card p-4 sm:p-6" aria-labelledby="search-people-heading">
-                    <h2 id="search-people-heading" className="mb-3 text-lg font-semibold text-[var(--studio-text)]">{t('People')}</h2>
-                    {data.users.length ? <SearchPeople users={data.users} /> : <p className="py-4 text-sm text-[var(--studio-text-muted)]">{t('No users found.')}</p>}
-                  </section>
-                )}
-                {type !== 'users' && (
-                  <section aria-labelledby="search-sites-heading">
-                    <h2 id="search-sites-heading" className="mb-4 text-lg font-semibold text-[var(--studio-text)]">{t('Sites')}</h2>
-                    {data.sites.length ? (
-                      <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                        {data.sites.map((site) => <ExploreCard key={site.id} site={site} onToggleFav={onToggleFav} />)}
-                      </div>
-                    ) : <p className="dashboard-section-card p-8 text-sm text-[var(--studio-text-muted)]">{t('No sites found.')}</p>}
-                  </section>
-                )}
-                {moreFailed && <p role="alert" className="text-center text-sm text-[var(--studio-danger)]">{t('Search could not be completed.')}</p>}
-                {data.has_more && <div className="flex justify-center"><button type="button" className="studio-btn studio-btn-secondary px-6" onClick={loadMore} disabled={loadingMore}>{loadingMore ? t('Loading…') : moreFailed ? t('Try again') : t('Load more')}</button></div>}
-              </div>
-            )}
-      </>
-    )
-  }
+  const counts = data?.counts && { ...data.counts, all: data.counts.users + data.counts.sites }
   return (
-    <WorkspaceLayout id="search-main" heading={heading} sidebarLabel={t('Search filters')} sidebar={
-      <div className="workspace-sidebar-section">
-      <h2>{t('Search filters')}</h2>
-      <div role="group" aria-label={t('Search filters')}>
-        {filters.map((filter) => {
-          const count = counts && (filter.value === 'all' ? counts.users + counts.sites : counts[filter.value])
-          return (
-            <button key={filter.value} type="button" {...filterProps(filter.value)}
-              className="workspace-filter">
-              {filter.label}{' '}
-              {count !== undefined && <span className="text-xs tabular-nums opacity-75">{count}</span>}
+    <>
+      <div className="st-tools">
+        <div className="st-pills" role="group" aria-label={t('Search filters')}>
+          {FILTERS.map(([value, label]) => (
+            <button key={value} type="button" {...filterProps(value)} className={type === value ? 'st-chip st-chosen' : 'st-chip'}>
+              {t(label)}{counts && <>{' '}<span>{counts[value]}</span></>}
             </button>
-          )
-        })}
+          ))}
+        </div>
       </div>
-      </div>
-    }>
-      {!validQuery ? <DashboardEmptyState kind="search" title={t('Type at least 2 characters to search.')} />
+
+      {!validQuery ? <EmptyState title={t('Type at least 2 characters to search.')} />
         : failed ? (
-          <div role="alert" className="workspace-panel p-8 text-center">
-            <p className="mb-4 text-sm text-[var(--studio-text-muted)]">{t('Search could not be completed.')}</p>
-            <button className="studio-btn studio-btn-secondary px-4" onClick={() => { setFailed(false); setRetry((value) => value + 1) }}>{t('Try again')}</button>
-          </div>
-        ) : !data ? <p role="status" className="py-12 text-center text-sm text-[var(--studio-text-muted)]">{t('Searching…')}</p>
+          <LoadFailed
+            message={t('Search could not be completed.')}
+            onRetry={() => { setFailed(false); setRetry((value) => value + 1) }}
+          />
+        ) : !data ? <p role="status" className="st-lead">{t('Searching…')}</p>
           : (
-            <div className="space-y-7">
-              {favoriteFailed && <p role="alert" className="studio-status-danger rounded-xl border p-3 text-sm">{t('Could not update favorite. Please try again.')}</p>}
+            <>
+              {favoriteFailed && <Notice>{t('Could not update favorite. Please try again.')}</Notice>}
               {type !== 'sites' && (
-                <section className="workspace-panel p-5 sm:p-6" aria-labelledby="search-people-heading">
-                  <h2 id="search-people-heading" className="mb-3 text-lg font-semibold text-[var(--studio-text)]">{t('People')}</h2>
-                  {data.users.length ? <SearchPeople users={data.users} /> : <p className="py-4 text-sm text-[var(--studio-text-muted)]">{t('No users found.')}</p>}
+                <section className="st-result-group" aria-labelledby="search-people-heading">
+                  <h2 id="search-people-heading">{t('People')}</h2>
+                  {data.users.length ? <SearchPeople users={data.users} /> : <p className="st-lead">{t('No users found.')}</p>}
                 </section>
               )}
               {type !== 'users' && (
-                <section aria-labelledby="search-sites-heading">
-                  <h2 id="search-sites-heading" className="mb-4 text-lg font-semibold text-[var(--studio-text)]">{t('Sites')}</h2>
+                <section className="st-result-group" aria-labelledby="search-sites-heading">
+                  <h2 id="search-sites-heading">{t('Sites')}</h2>
                   {data.sites.length ? (
-                    <div className="workspace-grid">
-                      {data.sites.map((site) => <ExploreCard key={site.id} redesigned site={site} onToggleFav={onToggleFav} />)}
+                    <div className="st-cards">
+                      {data.sites.map((site) => (
+                        <ExploreCard key={site.id} site={site} onToggleFav={toggleFavorite} favoriting={favoritingIds.has(site.id)} />
+                      ))}
                     </div>
-                  ) : <DashboardEmptyState kind="search" title={t('No sites found.')} />}
+                  ) : <p className="st-lead">{t('No sites found.')}</p>}
                 </section>
               )}
-              {moreFailed && <p role="alert" className="text-center text-sm text-[var(--studio-danger)]">{t('Search could not be completed.')}</p>}
-              {data.has_more && <div className="flex justify-center"><button type="button" className="studio-btn studio-btn-secondary px-6" onClick={loadMore} disabled={loadingMore}>{loadingMore ? t('Loading…') : moreFailed ? t('Try again') : t('Load more')}</button></div>}
-            </div>
+              {moreFailed && <Notice>{t('Search could not be completed.')}</Notice>}
+              {data.has_more && (
+                <div className="st-more-row">
+                  <button type="button" className="st-btn st-outline" onClick={loadMore} disabled={loadingMore}>
+                    {loadingMore ? t('Loading…') : moreFailed ? t('Try again') : t('Load more')}
+                  </button>
+                </div>
+              )}
+            </>
           )}
-    </WorkspaceLayout>
+    </>
   )
 }
 
@@ -184,7 +123,6 @@ export default function SearchPage() {
   const query = (params.get('q') || '').trim().slice(0, 80)
   const requestedType = params.get('type')
   const type = ['users', 'sites'].includes(requestedType) ? requestedType : 'all'
-  const compact = useCompactDashboard()
   // Switching filters remounts the results. Give focus to the replacement
   // button before focus rescue can reopen the search suggestions.
   const pendingFilter = useRef(null)
@@ -204,36 +142,19 @@ export default function SearchPage() {
     }
   }
 
-  // From 1024px up: the desktop page; phones and tablets get the compact one.
-  if (!compact) {
-    return (
-      <div className="dashboard-page">
-        <a href="#search-main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-[var(--studio-panel-raised)] focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-[var(--studio-accent-hover)] focus:shadow-lg">
-          {t('Skip to content')}
-        </a>
-        <DashboardHeader current="search" showSearch={false} />
-        <main id="search-main" className="studio-main">
-          <div className="mb-6">
-            <h1 className="mb-4 text-2xl font-semibold text-[var(--studio-text)] sm:text-3xl">{t('Search results')}</h1>
-            <DashboardGlobalSearch key={`${query}:${type}`} initialQuery={query} resultType={type} label={t('Search query')} formLabel={t('Search results')} />
-          </div>
-          <SearchResults key={`${query}:${type}`} query={query} type={type} filterProps={filterProps} compact={false} />
-        </main>
-      </div>
-    )
-  }
   return (
-    <div className="dashboard-page workspace-page">
-      <a href="#search-main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-[var(--studio-panel-raised)] focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-[var(--studio-accent-hover)] focus:shadow-lg">
-        {t('Skip to content')}
-      </a>
-      <DashboardHeader showSearch={false} />
-      <SearchResults key={`${query}:${type}`} query={query} type={type} filterProps={filterProps} compact heading={
-        <>
-          <div className="workspace-heading"><h1>{t('Search results')}</h1></div>
-          <div className="workspace-search-form mb-7"><DashboardGlobalSearch key={`${query}:${type}`} initialQuery={query} resultType={type} label={t('Search query')} formLabel={t('Search results')} /></div>
-        </>
-      } />
-    </div>
+    <StudioShell current="search" id="search-main" showSearch={false}>
+      <section className="st-manage st-search-page" aria-labelledby="search-heading">
+        <div className="st-section-title"><h1 id="search-heading">{t('Search results')}</h1></div>
+        <DashboardGlobalSearch
+          key={`${query}:${type}`}
+          initialQuery={query}
+          resultType={type}
+          label={t('Search query')}
+          formLabel={t('Search results')}
+        />
+        <SearchResults key={`results:${query}:${type}`} query={query} type={type} filterProps={filterProps} />
+      </section>
+    </StudioShell>
   )
 }
